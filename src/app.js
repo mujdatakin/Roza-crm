@@ -1,0 +1,103 @@
+const path = require('path');
+const crypto = require('crypto');
+const express = require('express');
+const session = require('express-session');
+const PgStore = require('connect-pg-simple')(session);
+const db = require('./db');
+const C = require('./constants');
+const { formatPhone } = require('./phone');
+
+function createApp() {
+  const app = express();
+  app.set('view engine', 'ejs');
+  app.set('views', path.join(__dirname, '..', 'views'));
+  app.set('trust proxy', 1);
+
+  app.use(express.static(path.join(__dirname, '..', 'public')));
+  app.use(express.urlencoded({ extended: false }));
+  app.use(express.json());
+
+  app.use(
+    session({
+      store: new PgStore({ pool: db.pool, tableName: 'session' }),
+      secret: process.env.SESSION_SECRET || 'dev-secret-degistir',
+      resave: false,
+      saveUninitialized: false,
+      cookie: {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: 1000 * 60 * 60 * 12, // 12 saat
+      },
+    })
+  );
+
+  // Oturumdaki kullanıcıyı her istekte veritabanından yükle.
+  // Pasife alınan kullanıcı bir sonraki isteğinde otomatik çıkış yapar.
+  app.use(async (req, res, next) => {
+    try {
+      req.user = null;
+      if (req.session.userId) {
+        const { rows } = await db.query(
+          `SELECT u.id, u.organization_id, u.full_name, u.email, u.role, u.status, o.name AS org_name
+             FROM users u JOIN organizations o ON o.id = u.organization_id
+            WHERE u.id = $1`,
+          [req.session.userId]
+        );
+        const u = rows[0];
+        if (u && u.status === 'active') req.user = u;
+        else req.session.userId = null;
+      }
+      next();
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  // Basit CSRF koruması: her formda oturuma bağlı bir token.
+  app.use((req, res, next) => {
+    if (!req.session.csrf) req.session.csrf = crypto.randomBytes(24).toString('hex');
+    res.locals.csrf = req.session.csrf;
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      const token = req.body._csrf || req.get('x-csrf-token');
+      if (token !== req.session.csrf) return res.status(403).send('Geçersiz form anahtarı. Sayfayı yenileyip tekrar deneyin.');
+    }
+    next();
+  });
+
+  app.use((req, res, next) => {
+    res.locals.user = req.user;
+    res.locals.C = C;
+    res.locals.formatPhone = formatPhone;
+    res.locals.fmtDate = fmtDate;
+    res.locals.path = req.path;
+    res.locals.flash = req.session.flash;
+    delete req.session.flash;
+    next();
+  });
+
+  app.use(require('./routes/auth'));
+  app.use(require('./routes/leads'));
+  app.use('/admin', require('./routes/admin'));
+
+  app.get('/', (req, res) => res.redirect(req.user ? '/leads' : '/login'));
+
+  app.use((req, res) => res.status(404).render('error', { title: 'Bulunamadı', message: 'Aradığınız sayfa bulunamadı.' }));
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) => {
+    console.error(err);
+    res.status(500).render('error', { title: 'Hata', message: 'Beklenmeyen bir hata oluştu.' });
+  });
+
+  return app;
+}
+
+const TZ = 'Europe/Istanbul';
+function fmtDate(d, withTime = true) {
+  if (!d) return '';
+  const opts = { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' };
+  if (withTime) Object.assign(opts, { hour: '2-digit', minute: '2-digit' });
+  return new Intl.DateTimeFormat('tr-TR', opts).format(new Date(d));
+}
+
+module.exports = { createApp };

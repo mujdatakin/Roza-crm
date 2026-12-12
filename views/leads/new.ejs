@@ -1,0 +1,19 @@
+<%- include('../partials/header') %>
+<div class="card narrow">
+  <h1>Yeni Aday</h1>
+  <form method="post" action="/leads" id="lead-form">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <%- include('_fields') %>
+    <label>Görüşme Durumu *
+      <select name="status" required>
+        <% C.STATUSES.forEach(s => { %><option value="<%= s.key %>" <%= values.status === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %>
+      </select>
+    </label>
+    <label>Görüşme Notu<textarea name="note" rows="3"><%= values.note || '' %></textarea></label>
+    <label>Sonraki Hatırlatma<input name="next_call_at" type="datetime-local" value="<%= values.next_call_at || '' %>"></label>
+    <% if (errors.next_call_at) { %><div class="err"><%= errors.next_call_at %></div><% } %>
+    <button class="primary" id="save-btn">Kaydet</button>
+  </form>
+</div>
+<script src="/lead-form.js"></script>
+<%- include('../partials/footer') %>

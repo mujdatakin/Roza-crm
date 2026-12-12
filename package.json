@@ -1,0 +1,25 @@
+{
+  "name": "roza-crm",
+  "version": "1.0.0",
+  "description": "Eğitim grupları için aday takip CRM",
+  "main": "index.js",
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node scripts/seed.js",
+    "test": "DATABASE_URL=${TEST_DATABASE_URL:-postgres://crm:crm@localhost:5432/crm_test} node --test --test-concurrency=1 test/*.test.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "connect-pg-simple": "^10.0.0",
+    "ejs": "^7.0.2",
+    "express": "^5.3.0",
+    "express-session": "^1.19.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2"
+  }
+}

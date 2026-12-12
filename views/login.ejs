@@ -1,0 +1,13 @@
+<%- include('partials/header') %>
+<div class="card login">
+  <h1>Roza CRM</h1>
+  <p class="muted">Giriş yapın</p>
+  <% if (error) { %><div class="alert"><%= error %></div><% } %>
+  <form method="post" action="/login">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label>E-posta veya kullanıcı adı<input name="login" value="<%= login %>" autocomplete="username" required autofocus></label>
+    <label>Şifre<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="primary">Giriş</button>
+  </form>
+</div>
+<%- include('partials/footer') %>

@@ -1,0 +1,27 @@
+<%# Aday temel alanları (yeni ve düzenle formlarında ortak) %>
+<label>Ad Soyad *<input name="full_name" value="<%= values.full_name || '' %>" required autocomplete="off"></label>
+<% if (errors.full_name) { %><div class="err"><%= errors.full_name %></div><% } %>
+
+<label>Telefon *<input name="phone" id="phone" type="tel" inputmode="tel" value="<%= values.phone || '' %>" placeholder="0532 123 45 67" required autocomplete="off" data-exclude="<%= typeof lead !== 'undefined' ? lead.id : '' %>"></label>
+<% if (errors.phone) { %><div class="err"><%= errors.phone %></div><% } %>
+<div id="phone-warning" class="alert <%= locals.duplicate ? '' : 'hidden' %>"><%= locals.duplicate || '' %></div>
+
+<label>E-posta<input name="email" type="email" value="<%= values.email || '' %>" autocomplete="off"></label>
+<% if (errors.email) { %><div class="err"><%= errors.email %></div><% } %>
+
+<div class="row">
+  <label>İlgilendiği Program
+    <select name="program_id">
+      <option value="">— Seçin —</option>
+      <% programs.forEach(p => { %><option value="<%= p.id %>" <%= String(values.program_id) === String(p.id) ? 'selected' : '' %>><%= p.name %></option><% }) %>
+    </select>
+  </label>
+  <label>Başvuru Kaynağı *
+    <select name="source" required>
+      <option value="">— Seçin —</option>
+      <% C.SOURCES.forEach(s => { %><option value="<%= s.key %>" <%= values.source === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %>
+    </select>
+  </label>
+</div>
+<% if (errors.program_id) { %><div class="err"><%= errors.program_id %></div><% } %>
+<% if (errors.source) { %><div class="err"><%= errors.source %></div><% } %>

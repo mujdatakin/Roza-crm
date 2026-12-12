@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= title %> · Roza CRM</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<% if (user) { %>
+<header class="topbar">
+  <a class="brand" href="/leads"><%= user.org_name %></a>
+  <nav>
+    <a href="/leads" class="<%= path.startsWith('/leads') && path !== '/leads/new' ? 'active' : '' %>">Adaylar</a>
+    <a href="/leads/new" class="<%= path === '/leads/new' ? 'active' : '' %>">+ Yeni Aday</a>
+    <% if (user.role === 'admin') { %>
+      <a href="/admin/users" class="<%= path.startsWith('/admin/users') ? 'active' : '' %>">Kullanıcılar</a>
+      <a href="/admin/programs" class="<%= path.startsWith('/admin/programs') ? 'active' : '' %>">Programlar</a>
+    <% } %>
+  </nav>
+  <form method="post" action="/logout" class="logout">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <span class="who"><%= user.full_name %> · <%= user.role === 'admin' ? 'Yönetici' : 'Danışman' %></span>
+    <button class="link">Çıkış</button>
+  </form>
+</header>
+<% } %>
+<main>
+<% if (flash) { %><div class="flash"><%= flash %></div><% } %>

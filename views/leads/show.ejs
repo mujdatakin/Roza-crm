@@ -1,0 +1,54 @@
+<%- include('../partials/header') %>
+<div class="grid">
+  <section class="card">
+    <div class="head">
+      <h1><%= lead.full_name %></h1>
+      <span class="badge s-<%= lead.status %>"><%= C.statusLabel(lead.status) %></span>
+    </div>
+    <dl class="info">
+      <dt>Telefon</dt><dd><a href="tel:+<%= lead.phone %>"><%= formatPhone(lead.phone) %></a></dd>
+      <dt>E-posta</dt><dd><%= lead.email || '—' %></dd>
+      <dt>Program</dt><dd><%= lead.program_name || '—' %></dd>
+      <dt>Kaynak</dt><dd><%= C.sourceLabel(lead.source) %></dd>
+      <dt>Danışman</dt><dd><%= lead.consultant_name %><%= lead.consultant_status === 'passive' ? ' (pasif)' : '' %></dd>
+      <dt>Sonraki arama</dt><dd><%= lead.next_call_at ? fmtDate(lead.next_call_at) : '—' %></dd>
+      <dt>Kayıt</dt><dd><%= fmtDate(lead.created_at) %> · <%= lead.creator_name %></dd>
+    </dl>
+    <a class="button" href="/leads/<%= lead.id %>/edit">Bilgileri düzenle</a>
+  </section>
+
+  <section class="card">
+    <h2>Görüşme Ekle</h2>
+    <form method="post" action="/leads/<%= lead.id %>/interactions">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <label>Durum
+        <select name="status">
+          <% C.STATUSES.forEach(s => { %><option value="<%= s.key %>" <%= values.status === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %>
+        </select>
+      </label>
+      <% if (errors.status) { %><div class="err"><%= errors.status %></div><% } %>
+      <label>Not *<textarea name="note" rows="3" required><%= values.note %></textarea></label>
+      <% if (errors.note) { %><div class="err"><%= errors.note %></div><% } %>
+      <label>Sonraki hatırlatma<input type="datetime-local" name="next_call_at" value="<%= values.next_call_at %>"></label>
+      <% if (errors.next_call_at) { %><div class="err"><%= errors.next_call_at %></div><% } %>
+      <button class="primary">Görüşmeyi kaydet</button>
+    </form>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Görüşme Geçmişi <span class="muted small">(<%= interactions.length %>)</span></h2>
+  <ol class="timeline">
+    <% interactions.forEach(i => { %>
+      <li>
+        <div class="meta">
+          <strong><%= fmtDate(i.occurred_at) %></strong> · <%= i.user_name %>
+          <span class="badge s-<%= i.status %>"><%= C.statusLabel(i.status) %></span>
+        </div>
+        <% if (i.note) { %><p class="note"><%= i.note %></p><% } %>
+        <% if (i.next_call_at) { %><div class="muted small">Hatırlatma: <%= fmtDate(i.next_call_at) %></div><% } %>
+      </li>
+    <% }) %>
+  </ol>
+</section>
+<%- include('../partials/footer') %>

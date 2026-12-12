@@ -1,0 +1,391 @@
+const express = require('express');
+const db = require('../db');
+const C = require('../constants');
+const { normalizePhone } = require('../phone');
+const { requireLogin, isAdmin } = require('../auth');
+
+const router = express.Router();
+router.use(['/leads', '/api'], requireLogin);
+
+// datetime-local alanı saat dilimi taşımaz; Türkiye saati (UTC+3, yaz saati yok) kabul ediyoruz.
+function parseLocalDateTime(v) {
+  if (!v) return null;
+  const m = String(v).match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/);
+  if (!m) return undefined; // geçersiz
+  const d = new Date(`${m[1]}T${m[2]}:00+03:00`);
+  return isNaN(d) ? undefined : d;
+}
+function toLocalInput(d) {
+  if (!d) return '';
+  const t = new Date(new Date(d).getTime() + 3 * 3600 * 1000);
+  return t.toISOString().slice(0, 16);
+}
+
+async function getPrograms(orgId, includeId) {
+  const { rows } = await db.query(
+    `SELECT id, name FROM programs WHERE organization_id = $1 AND (active OR id = $2) ORDER BY name`,
+    [orgId, includeId || 0]
+  );
+  return rows;
+}
+
+async function getConsultants(orgId) {
+  const { rows } = await db.query(
+    `SELECT id, full_name, role FROM users WHERE organization_id = $1 AND status = 'active' ORDER BY full_name`,
+    [orgId]
+  );
+  return rows;
+}
+
+// Telefona göre kurum içinde mevcut kaydı bul (mükerrer kontrolü).
+async function findDuplicate(orgId, phone, excludeLeadId) {
+  const { rows } = await db.query(
+    `SELECT l.id, l.full_name, l.status, l.assigned_user_id, u.full_name AS consultant_name,
+            (SELECT max(occurred_at) FROM interactions i WHERE i.lead_id = l.id) AS last_interaction_at
+       FROM leads l JOIN users u ON u.id = l.assigned_user_id
+      WHERE l.organization_id = $1 AND l.phone = $2 AND l.id <> $3`,
+    [orgId, phone, excludeLeadId || 0]
+  );
+  return rows[0] || null;
+}
+
+function duplicateMessage(dup, fmtDate) {
+  return (
+    `Uyarı: Bu telefon numarası sistemde kayıtlıdır. İlgili Danışman: ${dup.consultant_name} | ` +
+    `Son Görüşme: ${dup.last_interaction_at ? fmtDate(dup.last_interaction_at) : '-'} | Durum: ${C.statusLabel(dup.status)}`
+  );
+}
+
+function canAccess(user, lead) {
+  return lead && lead.organization_id === user.organization_id && (isAdmin(user) || lead.assigned_user_id === user.id);
+}
+
+// Mükerrer telefon kontrolü (form yazılırken anlık çağrılır)
+router.get('/api/phone-check', async (req, res, next) => {
+  try {
+    const phone = normalizePhone(req.query.phone);
+    if (!phone) return res.json({ valid: false });
+    const dup = await findDuplicate(req.user.organization_id, phone, Number(req.query.exclude) || 0);
+    if (!dup) return res.json({ valid: true, exists: false });
+    res.json({
+      valid: true,
+      exists: true,
+      message: duplicateMessage(dup, res.locals.fmtDate),
+      leadId: canAccess(req.user, { ...dup, organization_id: req.user.organization_id }) ? dup.id : null,
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.get('/leads', async (req, res, next) => {
+  try {
+    const u = req.user;
+    const where = ['l.organization_id = $1'];
+    const params = [u.organization_id];
+    if (!isAdmin(u)) {
+      params.push(u.id);
+      where.push(`l.assigned_user_id = $${params.length}`);
+    }
+    const q = String(req.query.q || '').trim();
+    if (q) {
+      const digits = q.replace(/\D/g, '');
+      params.push(`%${q}%`);
+      let cond = `l.full_name ILIKE $${params.length}`;
+      if (digits.length >= 3) {
+        params.push(`%${digits.replace(/^0/, '')}%`);
+        cond += ` OR l.phone LIKE $${params.length}`;
+      }
+      where.push(`(${cond})`);
+    }
+    if (req.query.status && C.isStatus(req.query.status)) {
+      params.push(req.query.status);
+      where.push(`l.status = $${params.length}`);
+    }
+    if (req.query.program) {
+      params.push(Number(req.query.program) || 0);
+      where.push(`l.program_id = $${params.length}`);
+    }
+    if (isAdmin(u) && req.query.consultant) {
+      params.push(Number(req.query.consultant) || 0);
+      where.push(`l.assigned_user_id = $${params.length}`);
+    }
+    const { rows: leads } = await db.query(
+      `SELECT l.*, p.name AS program_name, u.full_name AS consultant_name,
+              (SELECT max(occurred_at) FROM interactions i WHERE i.lead_id = l.id) AS last_interaction_at
+         FROM leads l
+         LEFT JOIN programs p ON p.id = l.program_id
+         JOIN users u ON u.id = l.assigned_user_id
+        WHERE ${where.join(' AND ')}
+        ORDER BY l.updated_at DESC
+        LIMIT 200`,
+      params
+    );
+    res.render('leads/index', {
+      title: 'Adaylar',
+      leads,
+      filters: req.query,
+      programs: await getPrograms(u.organization_id),
+      consultants: isAdmin(u) ? await getConsultants(u.organization_id) : [],
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.get('/leads/new', async (req, res, next) => {
+  try {
+    res.render('leads/new', {
+      title: 'Yeni Aday',
+      values: { status: 'new', phone: req.query.phone || '' },
+      errors: {},
+      programs: await getPrograms(req.user.organization_id),
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+function validateLead(body) {
+  const errors = {};
+  const values = {
+    full_name: String(body.full_name || '').trim(),
+    phone: String(body.phone || '').trim(),
+    email: String(body.email || '').trim(),
+    program_id: body.program_id ? Number(body.program_id) : null,
+    source: body.source,
+    status: body.status,
+    note: String(body.note || '').trim(),
+    next_call_at: body.next_call_at || '',
+  };
+  if (!values.full_name) errors.full_name = 'Ad soyad zorunludur.';
+  const phone = normalizePhone(values.phone);
+  if (!values.phone) errors.phone = 'Telefon zorunludur.';
+  else if (!phone) errors.phone = 'Geçerli bir telefon girin (ör. 0532 123 45 67).';
+  if (values.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) errors.email = 'E-posta geçersiz.';
+  if (!C.isSource(values.source)) errors.source = 'Başvuru kaynağı seçin.';
+  if (body.status !== undefined && !C.isStatus(values.status)) errors.status = 'Durum seçin.';
+  const next = parseLocalDateTime(values.next_call_at);
+  if (next === undefined) errors.next_call_at = 'Tarih geçersiz.';
+  return { errors, values, phone, nextCallAt: next || null };
+}
+
+async function programBelongs(orgId, programId) {
+  if (!programId) return true;
+  const { rowCount } = await db.query('SELECT 1 FROM programs WHERE id = $1 AND organization_id = $2', [programId, orgId]);
+  return rowCount > 0;
+}
+
+router.post('/leads', async (req, res, next) => {
+  const u = req.user;
+  try {
+    const { errors, values, phone, nextCallAt } = validateLead(req.body);
+    if (!(await programBelongs(u.organization_id, values.program_id))) errors.program_id = 'Program geçersiz.';
+    let duplicate = null;
+    if (phone && !errors.phone) {
+      const dup = await findDuplicate(u.organization_id, phone);
+      if (dup) duplicate = duplicateMessage(dup, res.locals.fmtDate);
+    }
+    if (Object.keys(errors).length || duplicate) {
+      return res.status(422).render('leads/new', {
+        title: 'Yeni Aday',
+        values,
+        errors,
+        duplicate,
+        programs: await getPrograms(u.organization_id),
+      });
+    }
+
+    const client = await db.pool.connect();
+    let leadId;
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `INSERT INTO leads (organization_id, full_name, phone, email, program_id, source, status,
+                            assigned_user_id, created_by_user_id, next_call_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9) RETURNING id`,
+        [u.organization_id, values.full_name, phone, values.email || null, values.program_id, values.source,
+          values.status, u.id, nextCallAt]
+      );
+      leadId = rows[0].id;
+      await client.query(
+        `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, next_call_at)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [u.organization_id, leadId, u.id, values.status, values.note || null, nextCallAt]
+      );
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK');
+      // Aynı anda iki kişi aynı numarayı kaydederse veritabanı kısıtı yakalar.
+      if (e.code === '23505') {
+        const dup = await findDuplicate(u.organization_id, phone);
+        return res.status(422).render('leads/new', {
+          title: 'Yeni Aday', values, errors,
+          duplicate: dup ? duplicateMessage(dup, res.locals.fmtDate) : 'Bu telefon numarası sistemde kayıtlıdır.',
+          programs: await getPrograms(u.organization_id),
+        });
+      }
+      throw e;
+    } finally {
+      client.release();
+    }
+    req.session.flash = 'Aday kaydedildi.';
+    res.redirect(`/leads/${leadId}`);
+  } catch (e) {
+    next(e);
+  }
+});
+
+async function loadLead(req, res) {
+  const { rows } = await db.query(
+    `SELECT l.*, p.name AS program_name, a.full_name AS consultant_name, a.status AS consultant_status,
+            c.full_name AS creator_name
+       FROM leads l
+       LEFT JOIN programs p ON p.id = l.program_id
+       JOIN users a ON a.id = l.assigned_user_id
+       JOIN users c ON c.id = l.created_by_user_id
+      WHERE l.id = $1 AND l.organization_id = $2`,
+    [Number(req.params.id) || 0, req.user.organization_id]
+  );
+  const lead = rows[0];
+  if (!lead) {
+    res.status(404).render('error', { title: 'Bulunamadı', message: 'Aday bulunamadı.' });
+    return null;
+  }
+  if (!canAccess(req.user, lead)) {
+    res.status(403).render('error', { title: 'Yetkisiz', message: 'Bu aday başka bir danışmana ait. Yalnızca kendi kayıtlarınızı görebilirsiniz.' });
+    return null;
+  }
+  return lead;
+}
+
+async function renderLead(req, res, lead, extra = {}) {
+  const { rows: interactions } = await db.query(
+    `SELECT i.*, u.full_name AS user_name
+       FROM interactions i JOIN users u ON u.id = i.user_id
+      WHERE i.lead_id = $1
+      ORDER BY i.occurred_at DESC, i.id DESC`,
+    [lead.id]
+  );
+  res.status(extra.statusCode || 200).render('leads/show', {
+    title: lead.full_name,
+    lead,
+    interactions,
+    errors: {},
+    values: { status: lead.status, note: '', next_call_at: '' },
+    ...extra,
+  });
+}
+
+router.get('/leads/:id', async (req, res, next) => {
+  try {
+    const lead = await loadLead(req, res);
+    if (lead) await renderLead(req, res, lead);
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Görüşme ekle: geçmişe yeni satır eklenir, adayın güncel durumu güncellenir.
+router.post('/leads/:id/interactions', async (req, res, next) => {
+  try {
+    const lead = await loadLead(req, res);
+    if (!lead) return;
+    const errors = {};
+    const values = { status: req.body.status, note: String(req.body.note || '').trim(), next_call_at: req.body.next_call_at || '' };
+    if (!C.isStatus(values.status)) errors.status = 'Durum seçin.';
+    if (!values.note) errors.note = 'Görüşme notu girin.';
+    const nextCallAt = parseLocalDateTime(values.next_call_at);
+    if (nextCallAt === undefined) errors.next_call_at = 'Tarih geçersiz.';
+    if (Object.keys(errors).length) return renderLead(req, res, lead, { errors, values, statusCode: 422 });
+
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, next_call_at)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [lead.organization_id, lead.id, req.user.id, values.status, values.note, nextCallAt || null]
+      );
+      await client.query(
+        `UPDATE leads SET status = $1, next_call_at = $2, updated_at = now() WHERE id = $3`,
+        [values.status, nextCallAt || null, lead.id]
+      );
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+    req.session.flash = 'Görüşme eklendi.';
+    res.redirect(`/leads/${lead.id}`);
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.get('/leads/:id/edit', async (req, res, next) => {
+  try {
+    const lead = await loadLead(req, res);
+    if (!lead) return;
+    res.render('leads/edit', {
+      title: 'Adayı Düzenle',
+      lead,
+      values: { ...lead, phone: res.locals.formatPhone(lead.phone), email: lead.email || '' },
+      errors: {},
+      programs: await getPrograms(req.user.organization_id, lead.program_id),
+      consultants: isAdmin(req.user) ? await getConsultants(req.user.organization_id) : [],
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Temel bilgileri düzenle. Durum burada değişmez; durum değişikliği görüşme olarak geçmişe işlenir.
+router.post('/leads/:id/edit', async (req, res, next) => {
+  try {
+    const u = req.user;
+    const lead = await loadLead(req, res);
+    if (!lead) return;
+    const { errors, values, phone } = validateLead({ ...req.body, status: undefined, next_call_at: '' });
+    if (!(await programBelongs(u.organization_id, values.program_id))) errors.program_id = 'Program geçersiz.';
+    let assignedTo = lead.assigned_user_id;
+    if (isAdmin(u) && req.body.assigned_user_id) {
+      const { rows } = await db.query(
+        `SELECT id FROM users WHERE id = $1 AND organization_id = $2 AND status = 'active'`,
+        [Number(req.body.assigned_user_id) || 0, u.organization_id]
+      );
+      if (rows[0]) assignedTo = rows[0].id;
+      else errors.assigned_user_id = 'Danışman geçersiz.';
+    }
+    let duplicate = null;
+    if (phone && !errors.phone) {
+      const dup = await findDuplicate(u.organization_id, phone, lead.id);
+      if (dup) duplicate = duplicateMessage(dup, res.locals.fmtDate);
+    }
+    if (Object.keys(errors).length || duplicate) {
+      return res.status(422).render('leads/edit', {
+        title: 'Adayı Düzenle',
+        lead,
+        values: { ...values, assigned_user_id: assignedTo },
+        errors,
+        duplicate,
+        programs: await getPrograms(u.organization_id, lead.program_id),
+        consultants: isAdmin(u) ? await getConsultants(u.organization_id) : [],
+      });
+    }
+    await db.query(
+      `UPDATE leads SET full_name=$1, phone=$2, email=$3, program_id=$4, source=$5, assigned_user_id=$6, updated_at=now()
+        WHERE id=$7`,
+      [values.full_name, phone, values.email || null, values.program_id, values.source, assignedTo, lead.id]
+    );
+    req.session.flash = 'Aday bilgileri güncellendi.';
+    res.redirect(`/leads/${lead.id}`);
+  } catch (e) {
+    next(e);
+  }
+});
+
+module.exports = router;
+module.exports.toLocalInput = toLocalInput;

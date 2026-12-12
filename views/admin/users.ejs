@@ -1,0 +1,54 @@
+<%- include('../partials/header') %>
+<div class="card">
+  <h1>Kullanıcılar</h1>
+  <table class="list">
+    <thead><tr><th>Ad Soyad</th><th>E-posta / Kullanıcı adı</th><th>Rol</th><th>Durum</th><th>Aday</th><th>İşlemler</th></tr></thead>
+    <tbody>
+    <% users.forEach(u => { %>
+      <tr class="<%= u.status === 'passive' ? 'passive' : '' %>">
+        <td data-label="Ad Soyad"><%= u.full_name %></td>
+        <td data-label="E-posta"><%= u.email %><% if (u.username) { %><br><span class="muted small"><%= u.username %></span><% } %></td>
+        <td data-label="Rol"><%= u.role === 'admin' ? 'Yönetici' : 'Danışman' %></td>
+        <td data-label="Durum"><%= u.status === 'active' ? 'Aktif' : 'Pasif' %></td>
+        <td data-label="Aday"><%= u.lead_count %></td>
+        <td data-label="İşlemler" class="ops">
+          <form method="post" action="/admin/users/<%= u.id %>/password" class="inline">
+            <input type="hidden" name="_csrf" value="<%= csrf %>">
+            <input name="password" type="password" placeholder="Yeni şifre" minlength="8" required>
+            <button>Şifreyi sıfırla</button>
+          </form>
+          <% if (u.id !== user.id) { %>
+          <form method="post" action="/admin/users/<%= u.id %>/status" class="inline">
+            <input type="hidden" name="_csrf" value="<%= csrf %>">
+            <input type="hidden" name="status" value="<%= u.status === 'active' ? 'passive' : 'active' %>">
+            <button class="<%= u.status === 'active' ? 'danger' : '' %>"><%= u.status === 'active' ? 'Pasife al' : 'Aktifleştir' %></button>
+          </form>
+          <% } %>
+        </td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table>
+</div>
+<div class="card narrow">
+  <h2>Yeni Kullanıcı</h2>
+  <form method="post" action="/admin/users">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label>Ad Soyad *<input name="full_name" value="<%= values.full_name || '' %>" required></label>
+    <% if (errors.full_name) { %><div class="err"><%= errors.full_name %></div><% } %>
+    <label>E-posta *<input name="email" type="email" value="<%= values.email || '' %>" required></label>
+    <% if (errors.email) { %><div class="err"><%= errors.email %></div><% } %>
+    <label>Kullanıcı adı (isteğe bağlı)<input name="username" value="<%= values.username || '' %>"></label>
+    <% if (errors.username) { %><div class="err"><%= errors.username %></div><% } %>
+    <label>Şifre *<input name="password" type="password" minlength="8" required></label>
+    <% if (errors.password) { %><div class="err"><%= errors.password %></div><% } %>
+    <label>Rol
+      <select name="role">
+        <option value="consultant" <%= values.role !== 'admin' ? 'selected' : '' %>>Danışman</option>
+        <option value="admin" <%= values.role === 'admin' ? 'selected' : '' %>>Yönetici</option>
+      </select>
+    </label>
+    <button class="primary">Ekle</button>
+  </form>
+</div>
+<%- include('../partials/footer') %>

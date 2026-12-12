@@ -1,0 +1,22 @@
+<%- include('../partials/header') %>
+<div class="card narrow">
+  <h1>Eğitim Programları</h1>
+  <p class="muted small">Pasif programlar yeni aday formunda görünmez; eski kayıtlarda korunur.</p>
+  <ul class="plist">
+    <% programs.forEach(p => { %>
+      <li class="<%= p.active ? '' : 'passive' %>">
+        <span><%= p.name %> <span class="muted small">(<%= p.lead_count %> aday)</span></span>
+        <form method="post" action="/admin/programs/<%= p.id %>/toggle" class="inline">
+          <input type="hidden" name="_csrf" value="<%= csrf %>">
+          <button><%= p.active ? 'Pasife al' : 'Aktifleştir' %></button>
+        </form>
+      </li>
+    <% }) %>
+  </ul>
+  <form method="post" action="/admin/programs" class="inline add">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <input name="name" placeholder="Yeni program adı" required>
+    <button class="primary">Ekle</button>
+  </form>
+</div>
+<%- include('../partials/footer') %>

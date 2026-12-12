@@ -1,0 +1,37 @@
+# Roza CRM — Faz 1 çekirdek (ilk sürüm)
+
+Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Express + PostgreSQL, sunucu taraflı sayfalar (EJS).
+
+## Bu sürümde olanlar
+- E-posta veya kullanıcı adı + şifre ile giriş (bcrypt hash, oturumlar veritabanında)
+- Roller: **Yönetici** ve **Danışman**
+- Kullanıcı yönetimi: ekleme, şifre sıfırlama, pasife alma (silme yok; pasif kişinin açık oturumu hemen düşer)
+- Eğitim programı listesi yönetici tarafından düzenlenir (pasife alınan program eski kayıtlarda kalır)
+- Aday formu: ad soyad, telefon, e-posta, program, kaynak, durum, not, sonraki hatırlatma
+- Mükerrer telefon koruması: yazarken anlık uyarı + kaydederken sunucu kontrolü + veritabanı kısıtı.
+  `0532 111 22 33`, `+90 532 111 2233`, `5321112233` aynı numara sayılır.
+- Görüşme geçmişi: silinmeyen, en yenisi üstte zaman çizelgesi; yeni görüşme adayın durumunu günceller
+- Danışman sadece kendi adaylarını görür/düzenler; mükerrer uyarısı tüm kurumu tarar
+- Basit liste filtresi (ad/telefon, durum, program, danışman)
+- Mobil uyumlu arayüz
+- Çok kurumlu yapı: her tablo `organization_id` taşır; kurumlar birbirinin verisini görmez
+
+## Henüz yok (sonraki adımlar)
+Görev atama ekranı (Bugün / Geciken / Yaklaşan), gelişmiş arama (tarih aralığı), yönetici dashboard'u, SMS, Excel içe aktarma.
+
+## Kurulum
+```bash
+npm install
+export DATABASE_URL=postgres://kullanici:sifre@localhost:5432/crm
+export SESSION_SECRET=uzun-rastgele-bir-deger
+ORG_NAME="Roza Eğitim Grubu" ORG_SLUG=roza ADMIN_NAME="Ad Soyad" \
+ADMIN_EMAIL=yonetici@rozaegitim.com ADMIN_PASSWORD='guclu-sifre' npm run seed
+npm start   # http://localhost:3000
+```
+Canlıda `NODE_ENV=production` verin (çerez yalnızca HTTPS'te gönderilir).
+
+## Test
+```bash
+createdb crm_test
+npm test    # TEST_DATABASE_URL ile farklı veritabanı verilebilir; test veritabanını sıfırlar
+```
