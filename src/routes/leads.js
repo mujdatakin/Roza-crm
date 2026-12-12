@@ -4,6 +4,7 @@ const C = require('../constants');
 const { normalizePhone } = require('../phone');
 const { requireLogin, forbid } = require('../auth');
 const A = require('../access');
+const { postEnrollment } = require('../feed');
 const { isAdmin } = A;
 
 const router = express.Router();
@@ -380,6 +381,7 @@ router.post('/leads', async (req, res, next) => {
          VALUES ($1,$2,$3,$4,$5,$6)`,
         [u.organization_id, leadId, u.id, values.status, values.note || null, nextCallAt]
       );
+      if (values.status === 'enrolled') await postEnrollment(client, leadId);
       await client.query('COMMIT');
     } catch (e) {
       await client.query('ROLLBACK');
@@ -484,6 +486,7 @@ router.post('/leads/:id/interactions', async (req, res, next) => {
         `UPDATE leads SET status = $1, next_call_at = $2, updated_at = now() WHERE id = $3`,
         [values.status, nextCallAt || null, lead.id]
       );
+      if (values.status === 'enrolled') await postEnrollment(client, lead.id);
       await client.query('COMMIT');
     } catch (e) {
       await client.query('ROLLBACK');

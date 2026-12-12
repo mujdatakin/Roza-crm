@@ -338,3 +338,81 @@ test('yönetici kişinin şubesini değiştirince adayları da taşınır', asyn
   const { rows } = await db.query('SELECT DISTINCT branch_id FROM leads WHERE assigned_user_id = $1', [m.id]);
   assert.deepStrictEqual(rows, [{ branch_id: kadikoy }]);
 });
+
+// ---- Haber akışı ----
+const { maskName } = require('../src/feed');
+
+test('haber akışı: soyadı maskeleme', () => {
+  assert.strictEqual(maskName('Ayşe Nur yılmaz'), 'Ayşe Nur Y.');
+  assert.strictEqual(maskName('İpek ışık'), 'İpek I.');
+  assert.strictEqual(maskName('Tek'), 'Tek');
+});
+
+test('haber akışı: kesin kayıt otomatik düşer, telefon ve soyadı görünmez, bir kez yazılır', async () => {
+  const k1 = await agentFor('k1@a.test', 'sifre1234');
+  const { rows: [lead] } = await db.query(`SELECT id FROM leads WHERE assigned_user_id = (SELECT id FROM users WHERE email = 'k1@a.test') ORDER BY id LIMIT 1`);
+  await db.query(`UPDATE leads SET full_name = 'Elif Sena Korkmaz', program_id = (SELECT id FROM programs WHERE name = 'YKS' AND organization_id = $2), enroll_type = 'yks_full' WHERE id = $1`, [lead.id, orgA]);
+  for (let i = 0; i < 2; i++) {
+    const csrf = await csrfOf(k1, `/leads/${lead.id}`);
+    await k1.post(`/leads/${lead.id}/interactions`).type('form').send({ _csrf: csrf, status: 'enrolled', note: 'Sözleşme imzalandı' }).expect(302);
+  }
+  const { rows } = await db.query(`SELECT body, branch_id FROM posts WHERE lead_id = $1`, [lead.id]);
+  assert.strictEqual(rows.length, 1);
+  assert.strictEqual(rows[0].body, 'Kadıköy şubesi: Elif Sena K. YKS · YKS Programı (TYT + AYT) programına kesin kayıt oldu (Danışman: Kadıköy Danışman 1).');
+  assert.strictEqual(rows[0].branch_id, null);
+  // Başka şubenin danışmanı da görür; telefon/soyad yok
+  const ayse = await agentFor('ayse@a.test', 'sifre1234');
+  const feed = await ayse.get('/feed');
+  assert.match(feed.text, /Elif Sena K\./);
+  assert.doesNotMatch(feed.text, /Korkmaz/);
+  // Sıralamada Kadıköy bu hafta 1
+  assert.match(feed.text, /🥇<\/td>\s*<td>Kadıköy<\/td><td>2<\/td><td><strong>2<\/strong>/); // Zeynep (danışmanıyla Kadıköy'e taşındı) + Elif
+  // Yeni aday formunda doğrudan kesin kayıt da düşer
+  const r = await createLead(ayse, { full_name: 'Doğrudan Kayıt', phone: '05360000001', status: 'enrolled' });
+  const id = Number(r.headers.location.split('/').pop());
+  assert.strictEqual((await db.query('SELECT count(*)::int AS n FROM posts WHERE lead_id = $1', [id])).rows[0].n, 1);
+});
+
+test('haber akışı: duyurular, şube hedefi, sabitleme, okunmamış sayacı ve yetkiler', async () => {
+  const admin = await agentFor('admin@a.test', 'sifre1234');
+  const kadikoy = await branchOf(orgA, 'Kadıköy');
+  const ayse = await agentFor('ayse@a.test', 'sifre1234');      // Merkez danışmanı
+  const k2 = await agentFor('k2@a.test', 'sifre1234');          // Kadıköy danışmanı
+  await ayse.get('/feed'); await k2.get('/feed');               // okundu say
+
+  let csrf = await csrfOf(admin, '/feed');
+  await admin.post('/feed').type('form').send({ _csrf: csrf, title: '2027 Fiyat Listesi', body: 'YKS: 60.000 TL\nLGS: 45.000 TL', tag: 'price', pinned: '1' }).expect(302);
+  csrf = await csrfOf(admin, '/feed');
+  await admin.post('/feed').type('form').send({ _csrf: csrf, body: 'Kadıköy için özel kampanya', tag: 'campaign', branch_id: kadikoy }).expect(302);
+
+  // Okunmamış rozet
+  assert.match((await ayse.get('/leads')).text, /Haber Akışı <span class="dot">1<\/span>/);
+  assert.match((await k2.get('/leads')).text, /Haber Akışı <span class="dot">2<\/span>/);
+  const af = await ayse.get('/feed');
+  assert.match(af.text, /2027 Fiyat Listesi/);
+  assert.doesNotMatch(af.text, /Kadıköy için özel kampanya/);
+  assert.match(af.text, /📌 Sabit/);
+  assert.doesNotMatch((await ayse.get('/leads')).text, /class="dot"/);  // görüldü
+
+  // Sabit duyuru en üstte (kayıt duyurularından önce)
+  const i1 = af.text.indexOf('2027 Fiyat Listesi'), i2 = af.text.indexOf('Kesin kayıt</span>');
+  assert.ok(i1 > 0 && i1 < i2);
+
+  // Danışman yazamaz; müdür sadece kendi şubesine yazar ve sabitleyemez
+  csrf = await csrfOf(ayse, '/feed');
+  assert.strictEqual((await ayse.post('/feed').type('form').send({ _csrf: csrf, body: 'x' })).status, 403);
+  const km = await agentFor('kmudur@a.test', 'sifre1234');
+  csrf = await csrfOf(km, '/feed');
+  await km.post('/feed').type('form').send({ _csrf: csrf, body: 'Kadıköy toplantı Cuma 17:00', branch_id: '', pinned: '1' }).expect(302);
+  const { rows: [mp] } = await db.query(`SELECT id, branch_id, pinned FROM posts WHERE body LIKE 'Kadıköy toplantı%'`);
+  assert.deepStrictEqual({ b: mp.branch_id, p: mp.pinned }, { b: kadikoy, p: false });
+  assert.doesNotMatch((await ayse.get('/feed')).text, /Kadıköy toplantı/);
+
+  // Müdür yöneticinin duyurusunu kaldıramaz; kendi duyurusunu kaldırabilir
+  const { rows: [ap] } = await db.query(`SELECT id FROM posts WHERE title = '2027 Fiyat Listesi'`);
+  csrf = await csrfOf(km, '/feed');
+  assert.strictEqual((await km.post(`/feed/${ap.id}/hide`).type('form').send({ _csrf: csrf })).status, 403);
+  await km.post(`/feed/${mp.id}/hide`).type('form').send({ _csrf: csrf }).expect(302);
+  assert.doesNotMatch((await k2.get('/feed')).text, /Kadıköy toplantı/);
+  assert.ok((await db.query('SELECT deleted_at FROM posts WHERE id = $1', [mp.id])).rows[0].deleted_at);
+});

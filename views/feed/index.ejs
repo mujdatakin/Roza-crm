@@ -1,0 +1,100 @@
+<%- include('../partials/header') %>
+<% const isAdm = user.role === 'admin'; const canPost = A.canDistribute(user); %>
+<div class="feed-grid">
+  <section>
+    <% if (canPost) { %>
+    <details class="card compose" <%= posts.length ? '' : 'open' %>>
+      <summary><strong>Duyuru yaz</strong> <span class="muted small"><%= isAdm ? 'Tüm şubelere veya tek şubeye' : user.branch_name + ' şubesine' %></span></summary>
+      <form method="post" action="/feed">
+        <input type="hidden" name="_csrf" value="<%= csrf %>">
+        <input name="title" maxlength="200" placeholder="Başlık (ör. 2027 YKS kayıt fiyatları)">
+        <textarea name="body" rows="4" maxlength="5000" required placeholder="Duyuru metni"></textarea>
+        <div class="row">
+          <label>Etiket
+            <select name="tag"><% F.TAGS.forEach(t => { %><option value="<%= t.key %>"><%= t.label %></option><% }) %></select>
+          </label>
+          <% if (isAdm) { %>
+          <label>Kime
+            <select name="branch_id">
+              <option value="">Tüm şubeler</option>
+              <% branches.forEach(b => { %><option value="<%= b.id %>"><%= b.name %> şubesi</option><% }) %>
+            </select>
+          </label>
+          <% } %>
+        </div>
+        <% if (isAdm) { %><label class="check"><input type="checkbox" name="pinned" value="1"> En üste sabitle</label><% } %>
+        <button class="primary">Yayınla</button>
+      </form>
+    </details>
+    <% } %>
+
+    <form class="filters card" method="get" action="/feed">
+      <select name="kind">
+        <option value="">Tüm gönderiler</option>
+        <option value="enrollment" <%= filters.kind === 'enrollment' ? 'selected' : '' %>>Kesin kayıtlar</option>
+        <option value="announcement" <%= filters.kind === 'announcement' ? 'selected' : '' %>>Duyurular</option>
+      </select>
+      <select name="tag">
+        <option value="">Tüm etiketler</option>
+        <% F.TAGS.forEach(t => { %><option value="<%= t.key %>" <%= filters.tag === t.key ? 'selected' : '' %>><%= t.label %></option><% }) %>
+      </select>
+      <% if (isAdm) { %>
+      <select name="branch">
+        <option value="">Tüm şubeler</option>
+        <% branches.forEach(b => { %><option value="<%= b.id %>" <%= String(filters.branch) === String(b.id) ? 'selected' : '' %>><%= b.name %></option><% }) %>
+      </select>
+      <% } %>
+      <button>Filtrele</button>
+    </form>
+
+    <% if (!posts.length) { %><div class="card"><p class="muted">Henüz gönderi yok. Bir aday "Kesin Kayıt Oldu" durumuna geçtiğinde burada otomatik görünür.</p></div><% } %>
+    <% posts.forEach(p => { const isNew = !seenAt || new Date(p.created_at) > new Date(seenAt); %>
+      <article class="card post <%= p.kind %> <%= p.pinned ? 'pinned' : '' %> <%= isNew && p.author_id !== user.id ? 'new' : '' %>">
+        <div class="post-head">
+          <% if (p.kind === 'enrollment') { %>
+            <span class="badge s-enrolled">🎉 Kesin kayıt</span>
+          <% } else { %>
+            <span class="badge tag-<%= p.tag %>"><%= F.tagLabel(p.tag) %></span>
+            <% if (p.pinned) { %><span class="badge">📌 Sabit</span><% } %>
+            <span class="muted small"><%= p.branch_name ? p.branch_name + ' şubesine' : 'Tüm şubelere' %></span>
+          <% } %>
+          <span class="muted small right"><%= fmtDate(p.created_at) %></span>
+        </div>
+        <% if (p.title) { %><h3><%= p.title %></h3><% } %>
+        <p class="note"><%= p.body %></p>
+        <div class="post-foot">
+          <span class="muted small"><%= p.author_name ? p.author_name + ' · ' + A.roleLabel(p.author_role) : 'Otomatik' %></span>
+          <span class="post-actions">
+            <% if (isAdm && p.kind === 'announcement') { %>
+            <form method="post" action="/feed/<%= p.id %>/pin" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="link-btn"><%= p.pinned ? 'Sabitlemeyi kaldır' : 'Sabitle' %></button></form>
+            <% } %>
+            <% if (isAdm || (p.kind === 'announcement' && p.author_id === user.id)) { %>
+            <form method="post" action="/feed/<%= p.id %>/hide" class="inline" onsubmit="return confirm('Gönderi akıştan kaldırılsın mı?')"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="link-btn">Kaldır</button></form>
+            <% } %>
+          </span>
+        </div>
+      </article>
+    <% }) %>
+    <div class="pager">
+      <% if (page > 1) { %><a class="button" href="/feed?<%= new URLSearchParams({ ...filters, page: page - 1 }) %>">‹ Daha yeni</a><% } %>
+      <% if (hasMore) { %><a class="button" href="/feed?<%= new URLSearchParams({ ...filters, page: page + 1 }) %>">Daha eski ›</a><% } %>
+    </div>
+  </section>
+
+  <aside class="card board">
+    <h2>Şube kayıt sıralaması</h2>
+    <table class="list">
+      <thead><tr><th>#</th><th>Şube</th><th>Bugün</th><th>Bu hafta</th></tr></thead>
+      <tbody>
+      <% board.forEach((b, i) => { %>
+        <tr class="<%= user.branch_id === b.id ? 'mine' : '' %>">
+          <td><%= b.week ? (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1) : '–' %></td>
+          <td><%= b.name %></td><td><%= b.today %></td><td><strong><%= b.week %></strong></td>
+        </tr>
+      <% }) %>
+      </tbody>
+    </table>
+    <p class="muted small">Kesin kayda dönen adaylardan sayılır. Hafta Pazartesi başlar.</p>
+  </aside>
+</div>
+<%- include('../partials/footer') %>

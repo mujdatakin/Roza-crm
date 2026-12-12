@@ -134,3 +134,23 @@ UPDATE leads l SET branch_id = COALESCE(
     (SELECT min(id) FROM branches b WHERE b.organization_id = l.organization_id))
  WHERE l.branch_id IS NULL;
 ALTER TABLE import_batches ADD COLUMN IF NOT EXISTS branch_id INTEGER REFERENCES branches(id);  -- boş = şube dosyadaki sütundan
+
+-- v0.5: haber akışı (tüm şubeler)
+CREATE TABLE IF NOT EXISTS posts (
+  id              SERIAL PRIMARY KEY,
+  organization_id INTEGER NOT NULL REFERENCES organizations(id),
+  branch_id       INTEGER REFERENCES branches(id),     -- boş = tüm şubeler
+  author_id       INTEGER REFERENCES users(id),        -- boş = sistem (otomatik)
+  kind            TEXT NOT NULL CHECK (kind IN ('enrollment', 'announcement')),
+  tag             TEXT,                                -- duyurularda: general | price | campaign
+  title           TEXT,
+  body            TEXT NOT NULL,
+  pinned          BOOLEAN NOT NULL DEFAULT false,
+  lead_id         INTEGER REFERENCES leads(id),
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at      TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS posts_org_idx ON posts (organization_id, created_at DESC);
+-- Bir aday için tek kayıt duyurusu
+CREATE UNIQUE INDEX IF NOT EXISTS posts_enrollment_uq ON posts (lead_id) WHERE kind = 'enrollment';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS feed_seen_at TIMESTAMPTZ;

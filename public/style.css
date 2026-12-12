@@ -93,3 +93,25 @@ table.dist-table tbody tr{cursor:default}
 .assign-one{margin-top:14px;padding-top:12px;border-top:1px solid #e4e7eb}
 .assign-one button{margin-top:8px}
 form.role-form select{width:auto;font-size:13px;padding:5px}
+.dot{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#f04438;color:#fff;font-size:11px;font-weight:700;text-align:center;line-height:18px}
+.feed-grid{display:grid;grid-template-columns:1fr 320px;gap:16px;align-items:start}
+.feed-grid .filters.card{padding:10px 12px;margin-bottom:12px}
+details.compose summary{cursor:pointer}
+details.compose form{margin-top:10px}
+details.compose textarea,details.compose input[name=title]{margin-top:8px}
+.post{padding:14px 16px;margin-bottom:10px;border-left:4px solid transparent}
+.post.enrollment{border-left-color:#12b76a}
+.post.announcement{border-left-color:#2463eb}
+.post.pinned{background:#fffcf0;border-left-color:#f79009}
+.post.new{box-shadow:0 0 0 2px #93b4f8}
+.post h3{margin:6px 0 2px;font-size:16px}
+.post-head,.post-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.post-head .right{margin-left:auto}
+.post-foot{justify-content:space-between;margin-top:4px}
+.post .note{margin:6px 0}
+.tag-price{background:#fef0c7;color:#93370d}.tag-campaign{background:#fce7f6;color:#c11574}.tag-general{background:#e0eaff;color:#1d3fa6}
+button.link-btn{background:none;border:0;padding:0 4px;color:#2463eb;font-size:13px;cursor:pointer}
+.board{position:sticky;top:12px}
+.board table.list tbody tr{cursor:default}
+.board tr.mine{background:#eef4ff}
+@media (max-width:900px){.feed-grid{grid-template-columns:1fr}.board{position:static;order:-1}}

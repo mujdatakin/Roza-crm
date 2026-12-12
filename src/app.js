@@ -71,16 +71,20 @@ function createApp() {
     res.locals.user = req.user;
     res.locals.C = C;
     res.locals.A = require('./access');
+    res.locals.F = require('./feed');
     res.locals.formatPhone = formatPhone;
     res.locals.fmtDate = fmtDate;
     res.locals.path = req.path;
     res.locals.flash = req.session.flash;
+    res.locals.feedUnread = 0;
     delete req.session.flash;
-    next();
+    if (!req.user || req.method !== 'GET' || req.path.startsWith('/api')) return next();
+    require('./routes/feed').unreadCount(req.user).then((n) => { res.locals.feedUnread = n; next(); }, next);
   });
 
   app.use(require('./routes/auth'));
   app.use(require('./routes/leads'));
+  app.use(require('./routes/feed'));
   app.use('/admin', require('./routes/admin'));
   app.use('/imports', require('./routes/imports'));
 
