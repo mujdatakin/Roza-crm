@@ -88,7 +88,7 @@ function createApp() {
   app.use('/admin', require('./routes/admin'));
   app.use('/imports', require('./routes/imports'));
 
-  app.get('/', (req, res) => res.redirect(req.user ? '/leads' : '/login'));
+  app.get('/', (req, res) => res.redirect(req.user ? '/feed' : '/login'));
 
   app.use((req, res) => res.status(404).render('error', { title: 'Bulunamadı', message: 'Aradığınız sayfa bulunamadı.' }));
   // eslint-disable-next-line no-unused-vars

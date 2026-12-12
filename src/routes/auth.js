@@ -5,7 +5,7 @@ const db = require('../db');
 const router = express.Router();
 
 router.get('/login', (req, res) => {
-  if (req.user) return res.redirect('/leads');
+  if (req.user) return res.redirect('/feed');
   res.render('login', { title: 'Giriş', error: null, login: '' });
 });
 
@@ -29,7 +29,7 @@ router.post('/login', async (req, res, next) => {
     req.session.regenerate((err) => {
       if (err) return next(err);
       req.session.userId = u.id;
-      res.redirect('/leads');
+      res.redirect('/feed');
     });
   } catch (e) {
     next(e);

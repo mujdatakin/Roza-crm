@@ -115,3 +115,11 @@ button.link-btn{background:none;border:0;padding:0 4px;color:#2463eb;font-size:1
 .board table.list tbody tr{cursor:default}
 .board tr.mine{background:#eef4ff}
 @media (max-width:900px){.feed-grid{grid-template-columns:1fr}.board{position:static;order:-1}}
+.compose form.quick textarea{margin:0}
+.quick-row{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:8px}
+.quick-row select{width:auto;margin:0}
+.quick-row button.primary{width:auto;margin:0}
+.compose details{margin-top:8px}
+.compose details summary{cursor:pointer;color:#2463eb}
+.post.message{border-left-color:#7a5af8;background:#fcfbff}
+.msg-author{font-size:15px}

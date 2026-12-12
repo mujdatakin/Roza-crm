@@ -27,7 +27,7 @@ async function unreadCount(u) {
   params.push(u.id);
   const { rows } = await db.query(
     `SELECT count(*)::int AS n FROM posts p, users me
-      WHERE ${vis} AND p.kind = 'announcement' AND me.id = $${params.length}
+      WHERE ${vis} AND p.kind IN ('announcement', 'message') AND me.id = $${params.length}
         AND (p.author_id IS NULL OR p.author_id <> me.id)
         AND (me.feed_seen_at IS NULL OR p.created_at > me.feed_seen_at)`,
     params
@@ -61,7 +61,7 @@ router.get('/feed', async (req, res, next) => {
     const params = [];
     const where = [visibility(u, params)];
     const f = req.query;
-    if (f.kind === 'enrollment' || f.kind === 'announcement') {
+    if (['enrollment', 'announcement', 'message'].includes(f.kind)) {
       params.push(f.kind);
       where.push(`p.kind = $${params.length}`);
     }
@@ -106,9 +106,11 @@ router.post('/feed', async (req, res, next) => {
   try {
     const u = req.user;
     if (!A.canDistribute(u)) return forbid(res, 'Duyuruyu yalnızca yönetici ve şube müdürleri yazabilir.');
-    const title = String(req.body.title || '').trim().slice(0, 200);
+    // kind=message: başlıksız, etiketsiz düz mesaj (tebrik, motivasyon...). Aksi halde duyuru.
+    const isMessage = req.body.kind === 'message';
+    const title = isMessage ? '' : String(req.body.title || '').trim().slice(0, 200);
     const body = String(req.body.body || '').trim().slice(0, 5000);
-    const tag = F.TAGS.some((t) => t.key === req.body.tag) ? req.body.tag : 'general';
+    const tag = isMessage ? null : F.TAGS.some((t) => t.key === req.body.tag) ? req.body.tag : 'general';
     let branchId = null;
     if (A.isManager(u)) branchId = u.branch_id;
     else if (req.body.branch_id) {
@@ -120,16 +122,16 @@ router.post('/feed', async (req, res, next) => {
       branchId = br.id;
     }
     if (!body) {
-      req.session.flash = 'Duyuru metni boş olamaz.';
+      req.session.flash = 'Mesaj boş olamaz.';
       return res.redirect('/feed');
     }
-    const pinned = A.isAdmin(u) && req.body.pinned === '1';
+    const pinned = !isMessage && A.isAdmin(u) && req.body.pinned === '1';
     await db.query(
       `INSERT INTO posts (organization_id, branch_id, author_id, kind, tag, title, body, pinned)
-       VALUES ($1,$2,$3,'announcement',$4,$5,$6,$7)`,
-      [u.organization_id, branchId, u.id, tag, title || null, body, pinned]
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [u.organization_id, branchId, u.id, isMessage ? 'message' : 'announcement', tag, title || null, body, pinned]
     );
-    req.session.flash = 'Duyuru yayınlandı.';
+    req.session.flash = isMessage ? 'Mesaj gönderildi.' : 'Duyuru yayınlandı.';
     res.redirect('/feed');
   } catch (e) {
     next(e);
@@ -144,7 +146,7 @@ async function managedPost(req, res) {
   const p = rows[0];
   const u = req.user;
   // Genel yönetici her gönderiyi, müdür yalnızca kendi yazdığı duyuruyu yönetir.
-  if (!p || !(A.isAdmin(u) || (p.kind === 'announcement' && p.author_id === u.id))) {
+  if (!p || !(A.isAdmin(u) || (p.kind !== 'enrollment' && p.author_id === u.id))) {
     forbid(res, 'Bu gönderi üzerinde yetkiniz yok.');
     return null;
   }

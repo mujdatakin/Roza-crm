@@ -154,3 +154,6 @@ CREATE INDEX IF NOT EXISTS posts_org_idx ON posts (organization_id, created_at D
 -- Bir aday için tek kayıt duyurusu
 CREATE UNIQUE INDEX IF NOT EXISTS posts_enrollment_uq ON posts (lead_id) WHERE kind = 'enrollment';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS feed_seen_at TIMESTAMPTZ;
+-- v0.6: düz mesaj (tebrik, motivasyon vb.)
+ALTER TABLE posts DROP CONSTRAINT IF EXISTS posts_kind_check;
+ALTER TABLE posts ADD CONSTRAINT posts_kind_check CHECK (kind IN ('enrollment', 'announcement', 'message'));

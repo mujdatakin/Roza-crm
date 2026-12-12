@@ -416,3 +416,25 @@ test('haber akışı: duyurular, şube hedefi, sabitleme, okunmamış sayacı ve
   assert.doesNotMatch((await k2.get('/feed')).text, /Kadıköy toplantı/);
   assert.ok((await db.query('SELECT deleted_at FROM posts WHERE id = $1', [mp.id])).rows[0].deleted_at);
 });
+
+test('haber akışı: girişte akış açılır; düz mesaj (başlıksız, etiketsiz) gönderilir ve rozet sayar', async () => {
+  const page = await request(app).get('/login');
+  const csrf0 = page.text.match(/name="_csrf" value="([^"]+)"/)[1];
+  const agent = request.agent(app);
+  const p2 = await agent.get('/login');
+  const c = p2.text.match(/name="_csrf" value="([^"]+)"/)[1];
+  const r = await agent.post('/login').type('form').send({ _csrf: c, login: 'admin@a.test', password: 'sifre1234' });
+  assert.strictEqual(r.headers.location, '/feed');
+  assert.ok(csrf0);
+
+  const ayse = await agentFor('ayse@a.test', 'sifre1234');
+  await ayse.get('/feed');
+  const csrf = await csrfOf(agent, '/feed');
+  await agent.post('/feed').type('form').send({ _csrf: csrf, kind: 'message', body: 'Tebrikler arkadaşlar! Bugün sizden kayıt bekliyorum', title: 'yok sayılır', tag: 'price', pinned: '1' }).expect(302);
+  const { rows: [m] } = await db.query(`SELECT kind, title, tag, pinned, branch_id FROM posts WHERE body LIKE 'Tebrikler arkadaşlar!%'`);
+  assert.deepStrictEqual(m, { kind: 'message', title: null, tag: null, pinned: false, branch_id: null });
+  assert.match((await ayse.get('/leads')).text, /Haber Akışı <span class="dot">1<\/span>/);
+  const f = await ayse.get('/feed?kind=message');
+  assert.match(f.text, /Tebrikler arkadaşlar!/);
+  assert.doesNotMatch(f.text, /2027 Fiyat Listesi/);
+});
