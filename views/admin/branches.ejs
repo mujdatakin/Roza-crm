@@ -1,0 +1,31 @@
+<%- include('../partials/header') %>
+<div class="card">
+  <h1>Şubeler</h1>
+  <p class="muted small">Her şubenin müdürü kendi şubesinin adaylarını görür ve danışmanlarına istediği gibi dağıtır. Müdür atamak için Kullanıcılar sayfasında kişinin rolünü "Şube Müdürü" yapın.</p>
+  <table class="list">
+    <thead><tr><th>Şube</th><th>Müdür</th><th>Kullanıcı</th><th>Aday</th><th>Havuzda</th><th></th></tr></thead>
+    <tbody>
+    <% branches.forEach(b => { %>
+      <tr class="<%= b.active ? '' : 'passive' %>">
+        <td data-label="Şube"><%= b.name %></td>
+        <td data-label="Müdür"><%= b.managers || '—' %></td>
+        <td data-label="Kullanıcı"><%= b.user_count %></td>
+        <td data-label="Aday"><a href="/leads?branch=<%= b.id %>"><%= b.lead_count %></a></td>
+        <td data-label="Havuzda"><a href="/leads?branch=<%= b.id %>&consultant=none"><%= b.pool_count %></a></td>
+        <td>
+          <form method="post" action="/admin/branches/<%= b.id %>/toggle" class="inline">
+            <input type="hidden" name="_csrf" value="<%= csrf %>">
+            <button><%= b.active ? 'Pasife al' : 'Aktifleştir' %></button>
+          </form>
+        </td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table>
+  <form method="post" action="/admin/branches" class="inline add" style="margin-top:14px">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <input name="name" placeholder="Yeni şube adı (ör. Kadıköy)" required>
+    <button class="primary">Ekle</button>
+  </form>
+</div>
+<%- include('../partials/footer') %>

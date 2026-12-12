@@ -1,10 +1,14 @@
-# Roza CRM — Faz 1 çekirdek (v0.3)
+# Roza CRM — Faz 1 çekirdek (v0.4)
 
 Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Express + PostgreSQL, sunucu taraflı sayfalar (EJS).
 
 ## Bu sürümde olanlar
 - E-posta veya kullanıcı adı + şifre ile giriş (bcrypt hash, oturumlar veritabanında)
-- Roller: **Yönetici** ve **Danışman**
+- Roller: **Genel Yönetici** (tüm şubeler), **Şube Müdürü** (kendi şubesi), **Danışman** (kendisine atananlar)
+- Şubeler (Yönetici > Şubeler). Eski veriler ilk açılışta otomatik "Merkez" şubesine bağlanır.
+- Şube havuzu: atanmamış adaylar. Yönetici listeyi bir şubeye (veya dosyadaki Şube sütununa göre) yükler, müdür dağıtır.
+- Serbest dağıtım (yönetici ve müdür): listeden tek tek seçip birine atama, kişi başı adet girerek dağıtma, eşit dağıtma.
+  Müdür yalnızca kendi şubesindeki kişi ve adaylarla işlem yapabilir. Her atama aday geçmişine işlenir.
 - Kullanıcı yönetimi: ekleme, şifre sıfırlama, pasife alma (silme yok; pasif kişinin açık oturumu hemen düşer)
 - Eğitim programı listesi yönetici tarafından düzenlenir (pasife alınan program eski kayıtlarda kalır)
 - Aday formu: öğrenci ad soyad, veli ad soyad, sınıf (1–12 / Mezun), YKS alanı (SAY/EA/SÖZ, sadece YKS), program türü (Sadece TYT / YKS Programı / Belirli Dersler / Birebir Ders + dersler), telefon, e-posta, program, kaynak, durum, not, sonraki hatırlatma

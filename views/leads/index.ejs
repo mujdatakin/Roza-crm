@@ -1,7 +1,8 @@
 <%- include('../partials/header') %>
+<% const dist = A.canDistribute(user); const isAdm = user.role === 'admin'; %>
 <div class="card">
   <div class="head">
-    <h1><%= user.role === 'admin' ? 'Tüm Adaylar' : 'Adaylarım' %></h1>
+    <h1><%= isAdm ? 'Tüm Adaylar' : (user.role === 'manager' ? user.branch_name + ' Şubesi Adayları' : 'Adaylarım') %></h1>
     <a class="button primary" href="/leads/new">+ Yeni Aday</a>
   </div>
   <form class="filters" method="get" action="/leads">
@@ -22,48 +23,90 @@
       <option value="">Tüm kaynaklar</option>
       <% C.SOURCES.forEach(s => { %><option value="<%= s.key %>" <%= filters.source === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %>
     </select>
-    <% if (user.role === 'admin') { %>
+    <% if (dist) { %>
     <select name="batch">
       <option value="">Tüm listeler</option>
       <% batches.forEach(b => { %><option value="<%= b.id %>" <%= String(filters.batch) === String(b.id) ? 'selected' : '' %>><%= b.name %></option><% }) %>
     </select>
+    <% if (isAdm) { %>
+    <select name="branch">
+      <option value="">Tüm şubeler</option>
+      <% branches.forEach(b => { %><option value="<%= b.id %>" <%= String(filters.branch) === String(b.id) ? 'selected' : '' %>><%= b.name %></option><% }) %>
+    </select>
+    <% } %>
     <select name="consultant">
       <option value="">Tüm danışmanlar</option>
-      <% consultants.forEach(c => { %><option value="<%= c.id %>" <%= String(filters.consultant) === String(c.id) ? 'selected' : '' %>><%= c.full_name %></option><% }) %>
+      <option value="none" <%= filters.consultant === 'none' ? 'selected' : '' %>>— Atanmamış (havuz) —</option>
+      <% consultants.forEach(c => { %><option value="<%= c.id %>" <%= String(filters.consultant) === String(c.id) ? 'selected' : '' %>><%= c.full_name %><%= isAdm && c.branch_name ? ' · ' + c.branch_name : '' %></option><% }) %>
     </select>
     <% } %>
     <label class="check"><input type="checkbox" name="never_called" value="1" <%= filters.never_called === '1' ? 'checked' : '' %>> Hiç görüşülmemiş</label>
     <button>Ara</button>
   </form>
   <p class="muted small"><strong><%= total %></strong> aday</p>
-  <% if (user.role === 'admin' && total) { %>
-  <details class="bulk">
-    <summary>Bu filtredeki <%= total %> adayı danışmanlara dağıt</summary>
-    <form method="post" action="/leads/redistribute">
+
+  <% if (dist && total) { %>
+  <details class="bulk" <%= filters.consultant === 'none' ? 'open' : '' %>>
+    <summary>Bu filtredeki <%= total %> adayı dağıt</summary>
+    <form method="post" action="/leads/assign" id="bulk-form">
       <input type="hidden" name="_csrf" value="<%= csrf %>">
-      <% ['q','status','source','grade','program','batch','never_called','consultant'].forEach(k => { if (filters[k]) { %><input type="hidden" name="<%= k %>" value="<%= filters[k] %>"><% } }) %>
-      <p class="muted small">Seçilen kişilere sırayla eşit dağıtılır. Danışmanı değişen her adayın geçmişine not düşülür.</p>
-      <div class="checks">
-        <% consultants.forEach(c => { %><label class="check"><input type="checkbox" name="user_ids" value="<%= c.id %>"> <%= c.full_name %><%= c.role === 'admin' ? ' (Yönetici)' : '' %></label><% }) %>
-      </div>
-      <button class="primary" onclick="return confirm('<%= total %> aday seçilen kişilere dağıtılacak. Emin misiniz?')">Dağıt</button>
+      <% ['q','status','source','grade','program','batch','never_called','consultant','branch'].forEach(k => { if (filters[k]) { %><input type="hidden" name="<%= k %>" value="<%= filters[k] %>"><% } }) %>
+      <label class="check"><input type="radio" name="mode" value="counts" checked> Kişi başı adet girerek (ör. Ayşe 300, Burak 500)</label>
+      <label class="check"><input type="radio" name="mode" value="equal"> İşaretlenenlere eşit dağıt</label>
+      <table class="list dist-table">
+        <thead><tr><th></th><th>Kişi</th><th>Şu anki aday</th><th>Verilecek adet</th></tr></thead>
+        <tbody>
+        <% consultants.forEach(c => { %>
+          <tr>
+            <td><input type="checkbox" name="user_ids" value="<%= c.id %>" class="eq"></td>
+            <td><%= c.full_name %> <span class="muted small"><%= A.roleLabel(c.role) %><%= isAdm && c.branch_name ? ' · ' + c.branch_name : '' %></span></td>
+            <td><%= c.lead_count %></td>
+            <td><input type="number" min="0" name="count_<%= c.id %>" class="cnt" placeholder="0"></td>
+          </tr>
+        <% }) %>
+        </tbody>
+      </table>
+      <p class="muted small" id="dist-sum"></p>
+      <button class="primary" id="dist-btn">Dağıt</button>
     </form>
   </details>
   <% } %>
+
   <% if (!leads.length) { %>
     <p class="muted">Kayıt bulunamadı.</p>
   <% } else { %>
+  <% if (dist) { %>
+  <form method="post" action="/leads/assign" id="sel-form" class="selbar">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <input type="hidden" name="mode" value="selected">
+    <% ['q','status','source','grade','program','batch','never_called','consultant','branch'].forEach(k => { if (filters[k]) { %><input type="hidden" name="<%= k %>" value="<%= filters[k] %>"><% } }) %>
+    <span><strong id="sel-count">0</strong> seçili</span>
+    <select name="target">
+      <option value="">— Kime? —</option>
+      <option value="pool">Şube havuzuna al</option>
+      <% consultants.forEach(c => { %><option value="<%= c.id %>"><%= c.full_name %><%= isAdm && c.branch_name ? ' · ' + c.branch_name : '' %></option><% }) %>
+    </select>
+    <% if (isAdm) { %>
+    <select name="target_branch" title="Havuza alınırsa hangi şube">
+      <option value="">(havuz: mevcut şubesi)</option>
+      <% branches.forEach(b => { %><option value="<%= b.id %>"><%= b.name %> havuzu</option><% }) %>
+    </select>
+    <% } %>
+    <button class="primary" id="sel-btn" disabled>Seçilenleri ata</button>
+  </form>
+  <% } %>
   <table class="list">
-    <thead><tr><th>Öğrenci</th><th>Sınıf</th><th>Telefon</th><th>Program</th><th>Durum</th><% if (user.role === 'admin') { %><th>Danışman</th><% } %><th>Son görüşme</th><th>Sonraki arama</th></tr></thead>
+    <thead><tr><% if (dist) { %><th><input type="checkbox" id="sel-all" title="Sayfadakilerin hepsi"></th><% } %><th>Öğrenci</th><th>Sınıf</th><th>Telefon</th><th>Program</th><th>Durum</th><% if (dist) { %><th>Danışman</th><% } %><th>Son görüşme</th><th>Sonraki arama</th></tr></thead>
     <tbody>
       <% leads.forEach(l => { %>
-      <tr onclick="location.href='/leads/<%= l.id %>'">
+      <tr onclick="if(event.target.tagName!=='INPUT')location.href='/leads/<%= l.id %>'">
+        <% if (dist) { %><td><input type="checkbox" name="ids" value="<%= l.id %>" form="sel-form" class="sel"></td><% } %>
         <td data-label="Öğrenci"><a href="/leads/<%= l.id %>"><%= l.full_name %></a><% if (l.parent_name) { %><br><span class="muted small">Veli: <%= l.parent_name %></span><% } %></td>
         <td data-label="Sınıf"><%= l.grade ? C.gradeLabel(l.grade) : '—' %></td>
         <td data-label="Telefon"><%= formatPhone(l.phone) %></td>
         <td data-label="Program"><%= l.program_name || '—' %><%= l.yks_field ? ' · ' + l.yks_field.toUpperCase().replace('SOZ','SÖZ') : '' %></td>
         <td data-label="Durum"><span class="badge s-<%= l.status %>"><%= C.statusLabel(l.status) %></span></td>
-        <% if (user.role === 'admin') { %><td data-label="Danışman"><%= l.consultant_name %></td><% } %>
+        <% if (dist) { %><td data-label="Danışman"><%= l.consultant_name || 'Havuz' %><% if (isAdm && l.branch_name) { %><br><span class="muted small"><%= l.branch_name %></span><% } %></td><% } %>
         <td data-label="Son görüşme"><%= fmtDate(l.last_interaction_at) %></td>
         <td data-label="Sonraki arama"><%= fmtDate(l.next_call_at) || '—' %></td>
       </tr>
@@ -79,4 +122,38 @@
   <% } %>
   <% } %>
 </div>
+<% if (dist) { %>
+<script>
+(function () {
+  var total = <%= total %>;
+  // Seçerek atama
+  var sels = document.querySelectorAll('input.sel'), all = document.getElementById('sel-all');
+  var cnt = document.getElementById('sel-count'), btn = document.getElementById('sel-btn');
+  var target = document.querySelector('#sel-form select[name=target]');
+  function upd() { var n = Array.prototype.filter.call(sels, function (s) { return s.checked; }).length;
+    if (cnt) cnt.textContent = n; if (btn) btn.disabled = !n || !target.value; }
+  sels.forEach(function (s) { s.addEventListener('change', upd); });
+  if (all) all.addEventListener('change', function () { sels.forEach(function (s) { s.checked = all.checked; }); upd(); });
+  if (target) target.addEventListener('change', upd);
+  // Toplu dağıtım
+  var form = document.getElementById('bulk-form'); if (!form) return;
+  var sum = document.getElementById('dist-sum');
+  function mode() { return form.querySelector('input[name=mode]:checked').value; }
+  function calc() {
+    var m = mode();
+    form.querySelectorAll('input.cnt').forEach(function (i) { i.disabled = m !== 'counts'; });
+    form.querySelectorAll('input.eq').forEach(function (i) { i.disabled = m !== 'equal'; });
+    if (m === 'counts') {
+      var s = 0; form.querySelectorAll('input.cnt').forEach(function (i) { s += parseInt(i.value, 10) || 0; });
+      sum.textContent = 'Toplam ' + s + ' / ' + total + (s > total ? ' — filtredeki adaydan fazla; fazlası yok sayılır.' : (s < total ? ' — kalan ' + (total - s) + ' aday olduğu gibi kalır.' : ''));
+    } else {
+      var n = form.querySelectorAll('input.eq:checked').length;
+      sum.textContent = n ? 'Kişi başı yaklaşık ' + Math.ceil(total / n) + ' aday.' : '';
+    }
+  }
+  form.addEventListener('input', calc); form.addEventListener('change', calc); calc();
+  form.addEventListener('submit', function (e) { if (!confirm('Dağıtım yapılsın mı?')) e.preventDefault(); });
+})();
+</script>
+<% } %>
 <%- include('../partials/footer') %>

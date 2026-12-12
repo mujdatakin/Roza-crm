@@ -15,6 +15,9 @@ async function seed({ orgName, orgSlug, adminName, adminEmail, adminPassword }) 
   for (const p of DEFAULT_PROGRAMS) {
     await db.query(`INSERT INTO programs (organization_id, name) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [orgId, p]);
   }
+  await db.query(
+    `INSERT INTO branches (organization_id, name) SELECT $1, 'Merkez'
+      WHERE NOT EXISTS (SELECT 1 FROM branches WHERE organization_id = $1)`, [orgId]);
   const exists = await db.query('SELECT id FROM users WHERE lower(email) = lower($1)', [adminEmail]);
   if (!exists.rowCount) {
     await db.query(

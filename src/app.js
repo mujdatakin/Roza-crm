@@ -39,8 +39,10 @@ function createApp() {
       req.user = null;
       if (req.session.userId) {
         const { rows } = await db.query(
-          `SELECT u.id, u.organization_id, u.full_name, u.email, u.role, u.status, o.name AS org_name
+          `SELECT u.id, u.organization_id, u.branch_id, u.full_name, u.email, u.role, u.status,
+                  o.name AS org_name, b.name AS branch_name
              FROM users u JOIN organizations o ON o.id = u.organization_id
+             LEFT JOIN branches b ON b.id = u.branch_id
             WHERE u.id = $1`,
           [req.session.userId]
         );
@@ -68,6 +70,7 @@ function createApp() {
   app.use((req, res, next) => {
     res.locals.user = req.user;
     res.locals.C = C;
+    res.locals.A = require('./access');
     res.locals.formatPhone = formatPhone;
     res.locals.fmtDate = fmtDate;
     res.locals.path = req.path;
@@ -79,7 +82,7 @@ function createApp() {
   app.use(require('./routes/auth'));
   app.use(require('./routes/leads'));
   app.use('/admin', require('./routes/admin'));
-  app.use('/admin/imports', require('./routes/imports'));
+  app.use('/imports', require('./routes/imports'));
 
   app.get('/', (req, res) => res.redirect(req.user ? '/leads' : '/login'));
 

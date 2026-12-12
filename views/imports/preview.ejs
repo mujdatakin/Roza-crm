@@ -1,5 +1,5 @@
 <%- include('../partials/header') %>
-<form method="post" action="/admin/imports/<%= batch.id %>">
+<form method="post" action="/imports/<%= batch.id %>">
 <input type="hidden" name="_csrf" value="<%= csrf %>">
 <div class="card">
   <div class="head">
@@ -48,21 +48,34 @@
     </label>
   </div>
   <div class="card">
-    <h2>3. Danışmanlara dağıtın</h2>
-    <p class="muted small">Yeni adaylar seçilen kişilere sırayla, eşit sayıda dağıtılır. Sistemde zaten kayıtlı numaralar eklenmez; mevcut danışmanında kalır ve geçmişine bu listede yer aldığı not edilir.</p>
-    <div class="checks">
+    <h2>3. Şube ve dağıtım</h2>
+    <% if (branches.length) { %>
+    <label>Hangi şubeye? *
+      <select name="target_branch">
+        <option value="">— Seçin —</option>
+        <% branches.forEach(b => { %><option value="<%= b.id %>" <%= String(values.target_branch) === String(b.id) ? 'selected' : '' %>><%= b.name %></option><% }) %>
+        <option value="column" <%= values.target_branch === 'column' ? 'selected' : '' %>>Dosyadaki "Şube" sütununa göre</option>
+      </select>
+    </label>
+    <% } else { %>
+    <p>Adaylar <strong><%= user.branch_name %></strong> şubesine yüklenecek.</p>
+    <% } %>
+    <label class="check"><input type="radio" name="dist" value="pool" <%= values.dist !== 'equal' ? 'checked' : '' %>> Şube havuzuna bırak, sonra dağıtılsın</label>
+    <label class="check"><input type="radio" name="dist" value="equal" <%= values.dist === 'equal' ? 'checked' : '' %>> Şimdi seçilen kişilere eşit dağıt</label>
+    <div class="checks" id="dist-users">
       <label class="check"><input type="checkbox" id="all-users"> <em>Tümünü seç</em></label>
       <% users.forEach(us => { %>
         <label class="check"><input type="checkbox" name="user_ids" value="<%= us.id %>" <%= values.user_ids.includes(us.id) ? 'checked' : '' %>>
-          <%= us.full_name %> <span class="muted small"><%= us.role === 'admin' ? '(Yönetici) ' : '' %>· şu an <%= us.lead_count %> aday</span></label>
+          <%= us.full_name %> <span class="muted small"><%= A.roleLabel(us.role) %><%= us.branch_name && user.role === 'admin' ? ' · ' + us.branch_name : '' %> · şu an <%= us.lead_count %> aday</span></label>
       <% }) %>
+      <p id="per-user" class="muted small"></p>
     </div>
-    <p id="per-user" class="muted small"></p>
-    <button class="primary" onclick="this.disabled=true;this.textContent='Yükleniyor…';this.form.submit()">Adayları yükle ve dağıt</button>
+    <p class="muted small">Sistemde zaten kayıtlı numaralar eklenmez; mevcut sorumlusunda kalır ve geçmişine bu listede yer aldığı not edilir. Havuzdaki adayları aday listesinden "Atanmamış" filtresiyle bulup istediğiniz gibi dağıtabilirsiniz.</p>
+    <button class="primary" onclick="this.disabled=true;this.textContent='Yükleniyor…';this.form.submit()">Adayları yükle</button>
   </div>
 </div>
 </form>
-<form method="post" action="/admin/imports/<%= batch.id %>/delete" class="card narrow">
+<form method="post" action="/imports/<%= batch.id %>/delete" class="card narrow">
   <input type="hidden" name="_csrf" value="<%= csrf %>">
   <button class="danger">Bu taslağı iptal et</button>
 </form>
@@ -70,6 +83,9 @@
 (function () {
   var boxes = document.querySelectorAll('input[name=user_ids]'), all = document.getElementById('all-users'), out = document.getElementById('per-user');
   var total = <%= batch.total_count %>;
+  var wrap = document.getElementById('dist-users');
+  function mode() { var eq = document.querySelector('input[name=dist][value=equal]').checked; wrap.classList.toggle('hidden', !eq); }
+  document.querySelectorAll('input[name=dist]').forEach(function (r) { r.addEventListener('change', mode); }); mode();
   function upd() { var n = Array.prototype.filter.call(boxes, function (b) { return b.checked; }).length;
     out.textContent = n ? 'Kişi başı yaklaşık ' + Math.ceil(total / n) + ' aday (mükerrer ve hatalı satırlar hariç daha az olur).' : ''; }
   all.addEventListener('change', function () { boxes.forEach(function (b) { b.checked = all.checked; }); upd(); });

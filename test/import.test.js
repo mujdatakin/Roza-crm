@@ -10,6 +10,7 @@ const { seed } = require('../scripts/seed');
 const im = require('../src/importer');
 
 let app, org, consultantIds;
+const merkez = async () => (await db.query('SELECT id FROM branches WHERE organization_id = $1 ORDER BY id LIMIT 1', [org])).rows[0].id;
 
 async function login(email) {
   const agent = request.agent(app);
@@ -21,8 +22,8 @@ async function login(email) {
 const csrfOf = async (agent, url) => (await agent.get(url)).text.match(/name="_csrf" value="([^"]+)"/)[1];
 
 async function upload(agent, buf, filename, name) {
-  const csrf = await csrfOf(agent, '/admin/imports');
-  const r = await agent.post(`/admin/imports?_csrf=${csrf}`).field('name', name || '').attach('file', buf, filename);
+  const csrf = await csrfOf(agent, '/imports');
+  const r = await agent.post(`/imports?_csrf=${csrf}`).field('name', name || '').attach('file', buf, filename);
   return r;
 }
 
@@ -32,7 +33,8 @@ before(async () => {
   consultantIds = [];
   for (const n of ['Ayşe', 'Burak', 'Cem']) {
     const { rows } = await db.query(
-      `INSERT INTO users (organization_id, full_name, email, password_hash, role) VALUES ($1,$2,$3,$4,'consultant') RETURNING id`,
+      `INSERT INTO users (organization_id, full_name, email, password_hash, role, branch_id)
+       VALUES ($1,$2,$3,$4,'consultant',(SELECT id FROM branches WHERE organization_id = $1 LIMIT 1)) RETURNING id`,
       [org, n, `${n.toLowerCase().replace('ş', 's')}@a.test`, await bcrypt.hash('sifre1234', 4)]
     );
     consultantIds.push(rows[0].id);
@@ -65,7 +67,7 @@ test('xlsx yükleme: önizleme, eşleştirme, dağıtım, hatalı satır', async
   const done = await admin.post(url).type('form').send({
     _csrf: csrf, name: 'Bursluluk Aralık', source: 'scholarship_exam', status: 'new', program_id: lgs.id,
     map_0: 'first_name', map_1: 'last_name', map_2: 'phone', map_3: 'parent_name', map_4: 'grade', map_5: '', map_6: '',
-    user_ids: [consultantIds[0], consultantIds[1]],
+    target_branch: await merkez(), dist: 'equal', user_ids: [consultantIds[0], consultantIds[1]],
   });
   assert.strictEqual(done.status, 302);
   const { rows } = await db.query(`SELECT full_name, phone, parent_name, grade, extra, assigned_user_id, source, program_id FROM leads ORDER BY id`);
@@ -94,7 +96,7 @@ test('xlsx yükleme: önizleme, eşleştirme, dağıtım, hatalı satır', async
 
 test('danışman toplu yükleme yapamaz', async () => {
   const ayse = await login('ayse@a.test');
-  assert.strictEqual((await ayse.get('/admin/imports')).status, 403);
+  assert.strictEqual((await ayse.get('/imports')).status, 403);
 });
 
 test('5.000 satırlık CSV: mükerrerler ayıklanır, eşit dağıtılır', async () => {
@@ -113,6 +115,7 @@ test('5.000 satırlık CSV: mükerrerler ayıklanır, eşit dağıtılır', asyn
   await admin.post(url).type('form').send({
     _csrf: csrf, source: 'scholarship_exam', status: 'new', program_id: yks.id,
     map_0: 'full_name', map_1: 'phone', map_2: 'grade', map_3: 'yks_field', user_ids: consultantIds,
+    target_branch: await merkez(), dist: 'equal',
   }).expect(302);
   const ms = Date.now() - t0;
   assert.ok(ms < 15000, `çok yavaş: ${ms} ms`);
@@ -139,8 +142,8 @@ test('toplu yeniden dağıtım: filtredeki adaylar seçilen kişilere eşit dağ
   const admin = await login('admin@a.test');
   const { rows: [b] } = await db.query(`SELECT id FROM import_batches WHERE name = 'Büyük Liste'`);
   const csrf = await csrfOf(admin, '/leads');
-  await admin.post('/leads/redistribute').type('form')
-    .send({ _csrf: csrf, batch: b.id, grade: '9', user_ids: [consultantIds[2]] }).expect(302);
+  await admin.post('/leads/assign').type('form')
+    .send({ _csrf: csrf, mode: 'equal', batch: b.id, grade: '9', user_ids: [consultantIds[2]] }).expect(302);
   const { rows } = await db.query(
     `SELECT count(*) FILTER (WHERE assigned_user_id = $2)::int AS cem, count(*)::int AS total FROM leads WHERE import_batch_id = $1 AND grade = '9'`,
     [b.id, consultantIds[2]]);
@@ -149,7 +152,7 @@ test('toplu yeniden dağıtım: filtredeki adaylar seçilen kişilere eşit dağ
   // Danışman bu işlemi yapamaz
   const ayse = await login('ayse@a.test');
   const c2 = await csrfOf(ayse, '/leads');
-  assert.strictEqual((await ayse.post('/leads/redistribute').type('form').send({ _csrf: c2, user_ids: [consultantIds[0]] })).status, 403);
+  assert.strictEqual((await ayse.post('/leads/assign').type('form').send({ _csrf: c2, mode: 'equal', user_ids: [consultantIds[0]] })).status, 403);
 });
 
 test('geçersiz dosya reddedilir', async () => {
@@ -166,4 +169,31 @@ test('Windows-1254 (Türkçe Excel) CSV doğru okunur', async () => {
   const buf = Buffer.from([...text].map((ch) => ({ Ş: 0xde, ü: 0xfc, Ç: 0xc7, ğ: 0xf0 }[ch] ?? ch.charCodeAt(0))));
   const f = await im.parseFile(buf, 'a.csv');
   assert.strictEqual(f.rows[0][0], 'Şükrü Çağlar');
+});
+
+test('şube müdürü kendi şubesine havuz olarak yükler; dosyadaki şube sütunu', async () => {
+  await db.query(`INSERT INTO branches (organization_id, name) VALUES ($1, 'Bakırköy')`, [org]);
+  const bak = (await db.query(`SELECT id FROM branches WHERE name = 'Bakırköy'`)).rows[0].id;
+  await db.query(
+    `INSERT INTO users (organization_id, full_name, email, password_hash, role, branch_id) VALUES ($1,'Bakırköy Müdürü','bm@a.test',$2,'manager',$3)`,
+    [org, await bcrypt.hash('sifre1234', 4), bak]);
+  const bm = await login('bm@a.test');
+  const r = await upload(bm, Buffer.from('Ad Soyad;Telefon\nMüdür Aday 1;05470000001\nMüdür Aday 2;05470000002\n'), 'm.csv', 'Müdür Listesi');
+  const url = r.headers.location;
+  let csrf = await csrfOf(bm, url);
+  // Müdür başka şubeyi hedefleyemez (alan yok sayılır) ve havuza bırakır
+  await bm.post(url).type('form').send({ _csrf: csrf, source: 'fair', status: 'new', map_0: 'full_name', map_1: 'phone', dist: 'pool', target_branch: await merkez() }).expect(302);
+  const { rows } = await db.query(`SELECT branch_id, assigned_user_id FROM leads WHERE full_name LIKE 'Müdür Aday%'`);
+  assert.deepStrictEqual(rows, [{ branch_id: bak, assigned_user_id: null }, { branch_id: bak, assigned_user_id: null }]);
+  // Yöneticinin yüklemesi müdürün listesinde görünmez
+  assert.doesNotMatch((await bm.get('/imports')).text, /Büyük Liste/);
+
+  // Yönetici: dosyadaki "Şube" sütununa göre
+  const admin = await login('admin@a.test');
+  const r2 = await upload(admin, Buffer.from('Ad Soyad;Telefon;Şube\nS1;05480000001;Bakırköy\nS2;05480000002;Merkez Şubesi\nS3;05480000003;Yok Böyle\n'), 's.csv', 'Şubeli');
+  csrf = await csrfOf(admin, r2.headers.location);
+  await admin.post(r2.headers.location).type('form').send({ _csrf: csrf, source: 'fair', status: 'new', map_0: 'full_name', map_1: 'phone', map_2: 'branch', target_branch: 'column', dist: 'pool' }).expect(302);
+  const { rows: s } = await db.query(`SELECT full_name, branch_id FROM leads WHERE full_name IN ('S1','S2','S3') ORDER BY full_name`);
+  assert.deepStrictEqual(s, [{ full_name: 'S1', branch_id: bak }, { full_name: 'S2', branch_id: await merkez() }]);
+  assert.match((await admin.get(r2.headers.location)).text, /Şube bulunamadı \(Yok Böyle\)/);
 });

@@ -84,3 +84,12 @@ label.check input{width:auto;margin:0}
 details.bulk{margin:8px 0 14px;padding:10px 12px;background:#f8fafc;border-radius:8px}
 details.bulk summary{cursor:pointer;font-weight:600}
 @media (max-width:760px){.stats{grid-template-columns:1fr 1fr}}
+.selbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 10px;padding:8px 10px;background:#eef4ff;border-radius:8px}
+.selbar select{width:auto;margin:0}
+.selbar button.primary{width:auto;margin:0}
+table.dist-table input[type=number]{width:110px;margin:0}
+table.dist-table input[type=checkbox]{width:auto}
+table.dist-table tbody tr{cursor:default}
+.assign-one{margin-top:14px;padding-top:12px;border-top:1px solid #e4e7eb}
+.assign-one button{margin-top:8px}
+form.role-form select{width:auto;font-size:13px;padding:5px}

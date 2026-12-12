@@ -21,10 +21,12 @@ async function csrfOf(agent, url = '/leads/new') {
   const page = await agent.get(url);
   return page.text.match(/name="_csrf" value="([^"]+)"/)[1];
 }
-async function addUser(orgId, email, role = 'consultant', name = email) {
+const branchOf = async (orgId, name = 'Merkez') =>
+  (await db.query('SELECT id FROM branches WHERE organization_id = $1 AND name = $2', [orgId, name])).rows[0].id;
+async function addUser(orgId, email, role = 'consultant', name = email, branch = 'Merkez') {
   const { rows } = await db.query(
-    `INSERT INTO users (organization_id, full_name, email, password_hash, role) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-    [orgId, name, email, await bcrypt.hash('sifre1234', 4), role]
+    `INSERT INTO users (organization_id, full_name, email, password_hash, role, branch_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [orgId, name, email, await bcrypt.hash('sifre1234', 4), role, role === 'admin' ? null : await branchOf(orgId, branch)]
   );
   return rows[0].id;
 }
@@ -80,7 +82,7 @@ test('aday kaydı, mükerrer telefon engeli ve uyarı metni', async () => {
   const mehmet = await agentFor('mehmet@a.test', 'sifre1234');
   const r2 = await createLead(mehmet, { full_name: 'Ali V.', phone: '+90 (532) 111 2233' });
   assert.strictEqual(r2.status, 422);
-  assert.match(r2.text, /Bu telefon numarası sistemde kayıtlıdır\. İlgili Danışman: Ayşe Danışman \| Son Görüşme: \d\d\.\d\d\.\d{4} \d\d:\d\d \| Durum: Yeni Kayıt/);
+  assert.match(r2.text, /Bu telefon numarası sistemde kayıtlıdır\. İlgili Danışman: Ayşe Danışman \(Merkez\) \| Son Görüşme: \d\d\.\d\d\.\d{4} \d\d:\d\d \| Durum: Yeni Kayıt/);
   const { rows } = await db.query(`SELECT count(*)::int AS n FROM leads WHERE phone = '905321112233'`);
   assert.strictEqual(rows[0].n, 1);
 
@@ -139,7 +141,10 @@ test('danışman yönetim sayfalarına giremez', async () => {
 test('yönetici kullanıcı ekler, pasife alır; pasif kullanıcı giriş yapamaz ve oturumu düşer', async () => {
   const admin = await agentFor('admin@a.test', 'sifre1234');
   let csrf = await csrfOf(admin, '/admin/users');
-  await admin.post('/admin/users').type('form').send({ _csrf: csrf, full_name: 'Can Yeni', email: 'can@a.test', password: 'sifre1234', role: 'consultant' }).expect(302);
+  const noBranch = await admin.post('/admin/users').type('form').send({ _csrf: csrf, full_name: 'Can Yeni', email: 'can@a.test', password: 'sifre1234', role: 'consultant' });
+  assert.strictEqual(noBranch.status, 422);
+  csrf = await csrfOf(admin, '/admin/users');
+  await admin.post('/admin/users').type('form').send({ _csrf: csrf, full_name: 'Can Yeni', email: 'can@a.test', password: 'sifre1234', role: 'consultant', branch_id: await branchOf(orgA) }).expect(302);
   const can = await agentFor('can@a.test', 'sifre1234');
   assert.strictEqual(can.loginStatus, 302);
   const leadRes = await createLead(can, { full_name: 'Can Aday', phone: '05051234567' });
@@ -175,7 +180,7 @@ test('yönetici kendini pasife alamaz', async () => {
 
 test('kurumlar birbirinin verisini görmez; aynı telefon farklı kurumda kaydedilebilir', async () => {
   const b = await agentFor('admin@b.test', 'sifre1234');
-  const r = await createLead(b, { full_name: 'Başka Kurum Adayı', phone: '05321112233' });
+  const r = await createLead(b, { full_name: 'Başka Kurum Adayı', phone: '05321112233', branch_id: await branchOf(orgB) });
   assert.strictEqual(r.status, 302);
   const list = await b.get('/leads');
   assert.doesNotMatch(list.text, /Ali Veli/);
@@ -206,7 +211,11 @@ test('düzenlemede telefon başka adayınkiyle çakışamaz; yönetici danışma
   assert.match(r.text, /sistemde kayıtlıdır/);
   const { rows: m } = await db.query(`SELECT id FROM users WHERE email = 'mehmet@a.test'`);
   const csrf2 = await csrfOf(admin, `/leads/${rows[0].id}/edit`);
-  await admin.post(`/leads/${rows[0].id}/edit`).type('form').send({ _csrf: csrf2, full_name: 'Zeynep Kaya', phone: '0543 999 88 77', source: 'referral', assigned_user_id: m[0].id }).expect(302);
+  await admin.post(`/leads/${rows[0].id}/edit`).type('form').send({ _csrf: csrf2, full_name: 'Zeynep Kaya', phone: '0543 999 88 77', source: 'referral' }).expect(302);
+  const csrf3 = await csrfOf(admin, `/leads/${rows[0].id}`);
+  const ar = await admin.post('/leads/assign').type('form').send({ _csrf: csrf3, mode: 'selected', ids: rows[0].id, target: m[0].id, return_to: `/leads/${rows[0].id}` });
+  assert.strictEqual(ar.headers.location, `/leads/${rows[0].id}`);
+  assert.match((await admin.get(`/leads/${rows[0].id}`)).text, /Danışman ataması: Mehmet Danışman/);
   const after = await db.query('SELECT assigned_user_id, source FROM leads WHERE id = $1', [rows[0].id]);
   assert.deepStrictEqual(after.rows[0], { assigned_user_id: m[0].id, source: 'referral' });
 });
@@ -243,4 +252,89 @@ test('öğrenci/veli bilgileri: YKS alanı ve program türü kaydedilir', async 
   assert.match(list.text, /Deniz Ak/);
   assert.doesNotMatch(list.text, /Efe</);
   assert.match((await a.get('/leads?q=Hülya')).text, /Deniz Ak/);
+});
+
+// ---- Şubeler ve şube müdürü ----
+test('şube müdürü: kendi şubesini görür, havuzu ve serbest dağıtımı yönetir', async () => {
+  // İkinci şube + müdürler + danışmanlar
+  await db.query(`INSERT INTO branches (organization_id, name) VALUES ($1, 'Kadıköy')`, [orgA]);
+  const merkez = await branchOf(orgA);
+  const kadikoy = await branchOf(orgA, 'Kadıköy');
+  await addUser(orgA, 'mudur@a.test', 'manager', 'Merkez Müdürü');
+  await addUser(orgA, 'kmudur@a.test', 'manager', 'Kadıköy Müdürü', 'Kadıköy');
+  const k1 = await addUser(orgA, 'k1@a.test', 'consultant', 'Kadıköy Danışman 1', 'Kadıköy');
+  const k2 = await addUser(orgA, 'k2@a.test', 'consultant', 'Kadıköy Danışman 2', 'Kadıköy');
+  const admin = await agentFor('admin@a.test', 'sifre1234');
+
+  // Yönetici Kadıköy havuzuna 10 aday koyar (yeni aday formu + havuza alma)
+  const ids = [];
+  for (let i = 0; i < 10; i++) {
+    const r = await createLead(admin, { full_name: `Havuz ${i}`, phone: `0533 000 00 ${String(i).padStart(2, '0')}`, branch_id: kadikoy });
+    ids.push(Number(r.headers.location.split('/').pop()));
+  }
+  let csrf = await csrfOf(admin, '/leads');
+  await admin.post('/leads/assign').type('form').send({ _csrf: csrf, mode: 'selected', ids, target: 'pool', target_branch: kadikoy }).expect(302);
+  let { rows } = await db.query('SELECT count(*)::int AS n FROM leads WHERE id = ANY($1) AND assigned_user_id IS NULL AND branch_id = $2', [ids, kadikoy]);
+  assert.strictEqual(rows[0].n, 10);
+
+  // Kadıköy müdürü havuzu görür; Merkez müdürü görmez; danışman havuzu görmez
+  const km = await agentFor('kmudur@a.test', 'sifre1234');
+  const mm = await agentFor('mudur@a.test', 'sifre1234');
+  const k1a = await agentFor('k1@a.test', 'sifre1234');
+  assert.match((await km.get('/leads?consultant=none')).text, /<strong>10<\/strong> aday/);
+  assert.doesNotMatch((await mm.get('/leads')).text, /Havuz 0/);
+  assert.strictEqual((await mm.get(`/leads/${ids[0]}`)).status, 403);
+  assert.strictEqual((await k1a.get(`/leads/${ids[0]}`)).status, 403);
+  assert.match((await mm.get('/leads')).text, /Ali Veli/); // Merkez adayları görünür
+
+  // Müdür adet girerek dağıtır: k1'e 3, k2'ye 5 (2 aday havuzda kalır)
+  csrf = await csrfOf(km, '/leads');
+  await km.post('/leads/assign').type('form')
+    .send({ _csrf: csrf, mode: 'counts', consultant: 'none', [`count_${k1}`]: '3', [`count_${k2}`]: '5' }).expect(302);
+  ({ rows } = await db.query(
+    `SELECT count(*) FILTER (WHERE assigned_user_id = $2)::int AS a, count(*) FILTER (WHERE assigned_user_id = $3)::int AS b,
+            count(*) FILTER (WHERE assigned_user_id IS NULL)::int AS pool FROM leads WHERE id = ANY($1)`, [ids, k1, k2]));
+  assert.deepStrictEqual(rows[0], { a: 3, b: 5, pool: 2 });
+  assert.match((await k1a.get('/leads')).text, /<strong>3<\/strong> aday/);
+
+  // Müdür tek tek seçip atar
+  const { rows: rest } = await db.query('SELECT id FROM leads WHERE id = ANY($1) AND assigned_user_id IS NULL', [ids]);
+  csrf = await csrfOf(km, '/leads');
+  await km.post('/leads/assign').type('form').send({ _csrf: csrf, mode: 'selected', ids: rest.map((r) => r.id), target: k1 }).expect(302);
+  ({ rows } = await db.query('SELECT count(*)::int AS n FROM leads WHERE assigned_user_id = $1', [k1]));
+  assert.strictEqual(rows[0].n, 5);
+
+  // Müdür başka şubenin kişisine veya adayına atama yapamaz
+  const { rows: [merkezUser] } = await db.query(`SELECT id FROM users WHERE email = 'ayse@a.test'`);
+  csrf = await csrfOf(km, '/leads');
+  await km.post('/leads/assign').type('form').send({ _csrf: csrf, mode: 'selected', ids: ids[0], target: merkezUser.id });
+  ({ rows } = await db.query('SELECT assigned_user_id FROM leads WHERE id = $1', [ids[0]]));
+  assert.notStrictEqual(rows[0].assigned_user_id, merkezUser.id);
+  const { rows: [ali] } = await db.query(`SELECT id, assigned_user_id FROM leads WHERE full_name = 'Ali Veli'`);
+  await km.post('/leads/assign').type('form').send({ _csrf: csrf, mode: 'selected', ids: ali.id, target: k1 });
+  ({ rows } = await db.query('SELECT assigned_user_id, branch_id FROM leads WHERE id = $1', [ali.id]));
+  assert.deepStrictEqual(rows[0], { assigned_user_id: ali.assigned_user_id, branch_id: merkez });
+
+  // Danışman dağıtım yapamaz
+  const c = await csrfOf(k1a, '/leads');
+  assert.strictEqual((await k1a.post('/leads/assign').type('form').send({ _csrf: c, mode: 'selected', ids: ids[0], target: k2 })).status, 403);
+
+  // Mükerrer uyarısı şube adını gösterir
+  const dup = await mm.get('/api/phone-check?phone=05330000000').set('Accept', 'application/json');
+  assert.match(dup.body.message, /\(Kadıköy\)/);
+  assert.strictEqual(dup.body.leadId, null);
+
+  // Müdür yönetim sayfalarına giremez, toplu yüklemeye girebilir
+  assert.strictEqual((await km.get('/admin/users')).status, 403);
+  assert.strictEqual((await km.get('/imports')).status, 200);
+});
+
+test('yönetici kişinin şubesini değiştirince adayları da taşınır', async () => {
+  const admin = await agentFor('admin@a.test', 'sifre1234');
+  const kadikoy = await branchOf(orgA, 'Kadıköy');
+  const { rows: [m] } = await db.query(`SELECT id FROM users WHERE email = 'mehmet@a.test'`);
+  const csrf = await csrfOf(admin, '/admin/users');
+  await admin.post(`/admin/users/${m.id}/role`).type('form').send({ _csrf: csrf, role: 'consultant', branch_id: kadikoy }).expect(302);
+  const { rows } = await db.query('SELECT DISTINCT branch_id FROM leads WHERE assigned_user_id = $1', [m.id]);
+  assert.deepStrictEqual(rows, [{ branch_id: kadikoy }]);
 });

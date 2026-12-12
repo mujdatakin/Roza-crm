@@ -13,13 +13,36 @@
       <dt>Program</dt><dd><%= lead.program_name || '—' %><%= lead.yks_field ? ' · ' + C.yksFieldLabel(lead.yks_field) : '' %></dd>
       <dt>Program türü</dt><dd><%= lead.enroll_type ? C.enrollTypeLabel(lead.enroll_type) : '—' %><%= lead.lessons ? ' (' + lead.lessons + ')' : '' %></dd>
       <dt>Kaynak</dt><dd><%= C.sourceLabel(lead.source) %></dd>
-      <dt>Danışman</dt><dd><%= lead.consultant_name %><%= lead.consultant_status === 'passive' ? ' (pasif)' : '' %></dd>
+      <dt>Şube</dt><dd><%= lead.branch_name || '—' %></dd>
+      <dt>Danışman</dt><dd><% if (lead.consultant_name) { %><%= lead.consultant_name %><%= lead.consultant_status === 'passive' ? ' (pasif)' : '' %><% } else { %><span class="badge s-call_again">Atanmamış (şube havuzu)</span><% } %></dd>
       <dt>Sonraki arama</dt><dd><%= lead.next_call_at ? fmtDate(lead.next_call_at) : '—' %></dd>
       <dt>Kayıt</dt><dd><%= fmtDate(lead.created_at) %> · <%= lead.creator_name %></dd>
       <% if (lead.batch_name) { %><dt>Liste</dt><dd><%= lead.batch_name %></dd><% } %>
       <% if (lead.extra) { Object.entries(lead.extra).forEach(([k, v]) => { %><dt><%= k %></dt><dd><%= v %></dd><% }) } %>
     </dl>
     <a class="button" href="/leads/<%= lead.id %>/edit">Bilgileri düzenle</a>
+    <% if (assignees.length) { %>
+    <form method="post" action="/leads/assign" class="assign-one">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <input type="hidden" name="mode" value="selected">
+      <input type="hidden" name="ids" value="<%= lead.id %>">
+      <input type="hidden" name="return_to" value="/leads/<%= lead.id %>">
+      <label>Sorumluyu değiştir
+        <select name="target">
+          <option value="pool">— Şube havuzuna al —</option>
+          <% assignees.forEach(a => { %><option value="<%= a.id %>" <%= a.id === lead.assigned_user_id ? 'selected' : '' %>><%= a.full_name %><%= user.role === 'admin' && a.branch_name ? ' · ' + a.branch_name : '' %></option><% }) %>
+        </select>
+      </label>
+      <% if (branches.length) { %>
+      <label class="small muted">Havuza alınırsa şube
+        <select name="target_branch">
+          <% branches.forEach(b => { %><option value="<%= b.id %>" <%= b.id === lead.branch_id ? 'selected' : '' %>><%= b.name %></option><% }) %>
+        </select>
+      </label>
+      <% } %>
+      <button>Ata</button>
+    </form>
+    <% } %>
   </section>
 
   <section class="card">

@@ -20,6 +20,7 @@ const TARGETS = [
   { key: 'program', label: 'Program' },
   { key: 'yks_field', label: 'YKS Alanı' },
   { key: 'note', label: 'Not' },
+  { key: 'branch', label: 'Şube' },
 ];
 
 const trLower = (s) => String(s || '').toLocaleLowerCase('tr-TR').trim();
@@ -31,9 +32,10 @@ function guessTarget(header) {
   if (/tel|gsm|cep/.test(h)) return 'phone';
   if (/e ?posta|mail/.test(h)) return 'email';
   if (/sınıf|sinif|kademe/.test(h)) return 'grade';
-  if (/program|kurs|şube/.test(h)) return 'program';
+  if (/program|kurs/.test(h)) return 'program';
   if (/^alan|puan türü|puan turu/.test(h)) return 'yks_field';
   if (/not|açıklama|aciklama/.test(h)) return 'note';
+  if (/şube|sube/.test(h)) return 'branch';
   if (/soyad/.test(h) && /ad[ıi]? ?soyad|ad soyad/.test(h)) return 'full_name';
   if (/soyad/.test(h)) return 'last_name';
   if (/isim|öğrenci|ogrenci|^ad[ıi]?$|^ad[ıi]? /.test(h)) return 'first_name';
@@ -128,10 +130,11 @@ function parseYksField(v) {
 }
 
 // Satırları aday nesnelerine çevirir. programs: [{id, name}]
-function buildCandidates({ headers, rows, mapping, programs, defaultProgramId }) {
+function buildCandidates({ headers, rows, mapping, programs, defaultProgramId, branches = [], defaultBranchId = null }) {
   const valid = [];
   const invalid = [];
   const byName = new Map(programs.map((p) => [trLower(p.name), p]));
+  const branchByName = new Map(branches.map((b) => [trLower(b.name), b]));
   const idx = (key) => mapping.indexOf(key);
   rows.forEach((r, i) => {
     const rowNo = i + 2; // Excel satır numarası (1 = başlık)
@@ -143,6 +146,13 @@ function buildCandidates({ headers, rows, mapping, programs, defaultProgramId })
     if (!fullName.trim()) reasons.push('Ad soyad boş');
     if (!phoneRaw) reasons.push('Telefon boş');
     else if (!phone) reasons.push(`Telefon geçersiz (${phoneRaw})`);
+    let branchId = defaultBranchId;
+    if (!branchId) {
+      const bName = get('branch');
+      const br = branchByName.get(trLower(bName)) || branchByName.get(trLower(bName).replace(/\s*şubesi$/, ''));
+      if (br) branchId = br.id;
+      else reasons.push(bName ? `Şube bulunamadı (${bName})` : 'Şube boş');
+    }
     if (reasons.length) return invalid.push({ row: rowNo, name: fullName, phone: phoneRaw, reason: reasons.join(', ') });
 
     let program = null;
@@ -166,6 +176,7 @@ function buildCandidates({ headers, rows, mapping, programs, defaultProgramId })
       program_id: programId,
       yks_field: C.isYksProgram(programName) ? parseYksField(get('yks_field')) : null,
       note: get('note') || null,
+      branch_id: branchId,
       extra: Object.keys(extra).length ? extra : null,
     });
   });

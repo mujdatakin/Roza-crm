@@ -2,13 +2,20 @@
 <div class="card">
   <h1>Kullanıcılar</h1>
   <table class="list">
-    <thead><tr><th>Ad Soyad</th><th>E-posta / Kullanıcı adı</th><th>Rol</th><th>Durum</th><th>Aday</th><th>İşlemler</th></tr></thead>
+    <thead><tr><th>Ad Soyad</th><th>E-posta / Kullanıcı adı</th><th>Rol / Şube</th><th>Durum</th><th>Aday</th><th>İşlemler</th></tr></thead>
     <tbody>
     <% users.forEach(u => { %>
       <tr class="<%= u.status === 'passive' ? 'passive' : '' %>">
         <td data-label="Ad Soyad"><%= u.full_name %></td>
         <td data-label="E-posta"><%= u.email %><% if (u.username) { %><br><span class="muted small"><%= u.username %></span><% } %></td>
-        <td data-label="Rol"><%= u.role === 'admin' ? 'Yönetici' : 'Danışman' %></td>
+        <td data-label="Rol / Şube">
+          <form method="post" action="/admin/users/<%= u.id %>/role" class="inline role-form">
+            <input type="hidden" name="_csrf" value="<%= csrf %>">
+            <select name="role"><% A.ROLES.forEach(r => { %><option value="<%= r.key %>" <%= u.role === r.key ? 'selected' : '' %>><%= r.label %></option><% }) %></select>
+            <select name="branch_id"><option value="">— Şube —</option><% branches.forEach(b => { %><option value="<%= b.id %>" <%= u.branch_id === b.id ? 'selected' : '' %>><%= b.name %></option><% }) %></select>
+            <button>Kaydet</button>
+          </form>
+        </td>
         <td data-label="Durum"><%= u.status === 'active' ? 'Aktif' : 'Pasif' %></td>
         <td data-label="Aday"><%= u.lead_count %></td>
         <td data-label="İşlemler" class="ops">
@@ -42,12 +49,20 @@
     <% if (errors.username) { %><div class="err"><%= errors.username %></div><% } %>
     <label>Şifre *<input name="password" type="password" minlength="8" required></label>
     <% if (errors.password) { %><div class="err"><%= errors.password %></div><% } %>
-    <label>Rol
-      <select name="role">
-        <option value="consultant" <%= values.role !== 'admin' ? 'selected' : '' %>>Danışman</option>
-        <option value="admin" <%= values.role === 'admin' ? 'selected' : '' %>>Yönetici</option>
-      </select>
-    </label>
+    <div class="row">
+      <label>Rol
+        <select name="role">
+          <% A.ROLES.forEach(r => { %><option value="<%= r.key %>" <%= values.role === r.key ? 'selected' : '' %>><%= r.label %></option><% }) %>
+        </select>
+      </label>
+      <label>Şube (genel yönetici hariç)
+        <select name="branch_id">
+          <option value="">— Seçin —</option>
+          <% branches.forEach(b => { %><option value="<%= b.id %>" <%= String(values.branch_id) === String(b.id) ? 'selected' : '' %>><%= b.name %></option><% }) %>
+        </select>
+      </label>
+    </div>
+    <% if (errors.branch_id) { %><div class="err"><%= errors.branch_id %></div><% } %>
     <button class="primary">Ekle</button>
   </form>
 </div>

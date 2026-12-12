@@ -105,3 +105,32 @@ ALTER TABLE leads ADD COLUMN IF NOT EXISTS extra JSONB;   -- dosyadaki eşleşme
 CREATE INDEX IF NOT EXISTS leads_batch_idx ON leads (import_batch_id);
 -- 'note' = danışman görüşmesi, 'system' = otomatik kayıt (içe aktarma, danışman ataması)
 ALTER TABLE interactions ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'note';
+
+-- v0.4: şubeler ve şube müdürü
+CREATE TABLE IF NOT EXISTS branches (
+  id              SERIAL PRIMARY KEY,
+  organization_id INTEGER NOT NULL REFERENCES organizations(id),
+  name            TEXT NOT NULL,
+  active          BOOLEAN NOT NULL DEFAULT true,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (organization_id, name)
+);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS branch_id INTEGER REFERENCES branches(id);   -- yöneticide boş (tüm şubeler)
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'manager', 'consultant'));
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS branch_id INTEGER REFERENCES branches(id);
+ALTER TABLE leads ALTER COLUMN assigned_user_id DROP NOT NULL;   -- boş = şube havuzunda, müdür dağıtacak
+CREATE INDEX IF NOT EXISTS leads_org_branch_idx ON leads (organization_id, branch_id, assigned_user_id);
+
+-- Şubesi olmayan kurumlara "Merkez" şubesi aç, mevcut kayıtları oraya bağla.
+INSERT INTO branches (organization_id, name)
+  SELECT o.id, 'Merkez' FROM organizations o
+   WHERE NOT EXISTS (SELECT 1 FROM branches b WHERE b.organization_id = o.id)
+     AND EXISTS (SELECT 1 FROM users u WHERE u.organization_id = o.id AND u.role <> 'admin');
+UPDATE users u SET branch_id = (SELECT min(id) FROM branches b WHERE b.organization_id = u.organization_id)
+ WHERE u.branch_id IS NULL AND u.role <> 'admin';
+UPDATE leads l SET branch_id = COALESCE(
+    (SELECT u.branch_id FROM users u WHERE u.id = l.assigned_user_id),
+    (SELECT min(id) FROM branches b WHERE b.organization_id = l.organization_id))
+ WHERE l.branch_id IS NULL;
+ALTER TABLE import_batches ADD COLUMN IF NOT EXISTS branch_id INTEGER REFERENCES branches(id);  -- boş = şube dosyadaki sütundan

@@ -1,9 +1,9 @@
 <%- include('../partials/header') %>
 <div class="card narrow">
   <h1>Toplu Aday Yükleme</h1>
-  <p class="muted small">Bursluluk sınavı, fuar veya web formu listelerini Excel (.xlsx) ya da CSV olarak yükleyin. Sonraki adımda sütunları eşleştirip adayları danışmanlara dağıtacaksınız. İlk satır başlık olmalı.</p>
+  <p class="muted small">Bursluluk sınavı, fuar veya web formu listelerini Excel (.xlsx) ya da CSV olarak yükleyin. Sonraki adımda sütunları eşleştirip adayları şube havuzuna bırakacak ya da hemen dağıtacaksınız. İlk satır başlık olmalı.</p>
   <% if (error) { %><div class="alert"><%= error %></div><% } %>
-  <form method="post" action="/admin/imports?_csrf=<%= csrf %>" enctype="multipart/form-data">
+  <form method="post" action="/imports?_csrf=<%= csrf %>" enctype="multipart/form-data">
     <label>Liste adı<input name="name" placeholder="ör. Bursluluk Sınavı Aralık 2026"></label>
     <label>Dosya *<input type="file" name="file" accept=".xlsx,.csv" required></label>
     <button class="primary">Yükle ve önizle</button>
@@ -13,11 +13,12 @@
   <h2>Geçmiş yüklemeler</h2>
   <% if (!batches.length) { %><p class="muted">Henüz yükleme yok.</p><% } else { %>
   <table class="list">
-    <thead><tr><th>Liste</th><th>Tarih</th><th>Satır</th><th>Eklenen</th><th>Mükerrer</th><th>Hatalı</th><th>Durum</th></tr></thead>
+    <thead><tr><th>Liste</th><th>Şube</th><th>Tarih</th><th>Satır</th><th>Eklenen</th><th>Mükerrer</th><th>Hatalı</th><th>Durum</th></tr></thead>
     <tbody>
     <% batches.forEach(b => { %>
-      <tr onclick="location.href='/admin/imports/<%= b.id %>'">
-        <td data-label="Liste"><a href="/admin/imports/<%= b.id %>"><%= b.name %></a><br><span class="muted small"><%= b.file_name %> · <%= b.creator_name %></span></td>
+      <tr onclick="location.href='/imports/<%= b.id %>'">
+        <td data-label="Liste"><a href="/imports/<%= b.id %>"><%= b.name %></a><br><span class="muted small"><%= b.file_name %> · <%= b.creator_name %></span></td>
+        <td data-label="Şube"><%= b.branch_name || (b.status === 'done' ? 'Birden çok' : '—') %></td>
         <td data-label="Tarih"><%= fmtDate(b.created_at) %></td>
         <td data-label="Satır"><%= b.total_count %></td>
         <td data-label="Eklenen"><%= b.created_count ?? '—' %></td>

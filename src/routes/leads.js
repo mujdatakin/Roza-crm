@@ -2,7 +2,9 @@ const express = require('express');
 const db = require('../db');
 const C = require('../constants');
 const { normalizePhone } = require('../phone');
-const { requireLogin, isAdmin } = require('../auth');
+const { requireLogin, forbid } = require('../auth');
+const A = require('../access');
+const { isAdmin } = A;
 
 const router = express.Router();
 router.use(['/leads', '/api'], requireLogin);
@@ -29,20 +31,12 @@ async function getPrograms(orgId, includeId) {
   return rows.map((p) => ({ ...p, is_yks: C.isYksProgram(p.name) }));
 }
 
-async function getConsultants(orgId) {
-  const { rows } = await db.query(
-    `SELECT id, full_name, role FROM users WHERE organization_id = $1 AND status = 'active' ORDER BY full_name`,
-    [orgId]
-  );
-  return rows;
-}
-
 // Telefona göre kurum içinde mevcut kaydı bul (mükerrer kontrolü).
 async function findDuplicate(orgId, phone, excludeLeadId) {
   const { rows } = await db.query(
-    `SELECT l.id, l.full_name, l.status, l.assigned_user_id, u.full_name AS consultant_name,
+    `SELECT l.id, l.full_name, l.status, l.assigned_user_id, l.branch_id, u.full_name AS consultant_name, b.name AS branch_name,
             (SELECT max(occurred_at) FROM interactions i WHERE i.lead_id = l.id AND i.kind = 'note') AS last_interaction_at
-       FROM leads l JOIN users u ON u.id = l.assigned_user_id
+       FROM leads l LEFT JOIN users u ON u.id = l.assigned_user_id LEFT JOIN branches b ON b.id = l.branch_id
       WHERE l.organization_id = $1 AND l.phone = $2 AND l.id <> $3`,
     [orgId, phone, excludeLeadId || 0]
   );
@@ -51,14 +45,13 @@ async function findDuplicate(orgId, phone, excludeLeadId) {
 
 function duplicateMessage(dup, fmtDate) {
   return (
-    `Uyarı: Bu telefon numarası sistemde kayıtlıdır. İlgili Danışman: ${dup.consultant_name} | ` +
+    `Uyarı: Bu telefon numarası sistemde kayıtlıdır. İlgili Danışman: ${dup.consultant_name || 'Atanmamış (havuzda)'}` +
+    `${dup.branch_name ? ` (${dup.branch_name})` : ''} | ` +
     `Son Görüşme: ${dup.last_interaction_at ? fmtDate(dup.last_interaction_at) : '-'} | Durum: ${C.statusLabel(dup.status)}`
   );
 }
 
-function canAccess(user, lead) {
-  return lead && lead.organization_id === user.organization_id && (isAdmin(user) || lead.assigned_user_id === user.id);
-}
+const canAccess = A.canSeeLead;
 
 // Mükerrer telefon kontrolü (form yazılırken anlık çağrılır)
 router.get('/api/phone-check', async (req, res, next) => {
@@ -80,10 +73,10 @@ router.get('/api/phone-check', async (req, res, next) => {
 
 // Liste filtresi (liste ve toplu dağıtım aynı filtreyi kullanır)
 function buildLeadFilter(u, query) {
-  const where = ['l.organization_id = $1'];
-  const params = [u.organization_id];
+  const where = [];
+  const params = [];
+  A.scopeLeads(u, where, params);
   const add = (sql, v) => { params.push(v); where.push(sql.replace('?', `$${params.length}`)); };
-  if (!isAdmin(u)) add('l.assigned_user_id = ?', u.id);
   const q = String(query.q || '').trim();
   if (q) {
     const digits = q.replace(/\D/g, '');
@@ -101,7 +94,9 @@ function buildLeadFilter(u, query) {
   if (query.program) add('l.program_id = ?', Number(query.program) || 0);
   if (query.batch) add('l.import_batch_id = ?', Number(query.batch) || 0);
   if (query.never_called === '1') where.push(`NOT EXISTS (SELECT 1 FROM interactions i WHERE i.lead_id = l.id AND i.kind = 'note')`);
-  if (isAdmin(u) && query.consultant) add('l.assigned_user_id = ?', Number(query.consultant) || 0);
+  if (A.canDistribute(u) && query.consultant === 'none') where.push('l.assigned_user_id IS NULL');
+  else if (A.canDistribute(u) && query.consultant) add('l.assigned_user_id = ?', Number(query.consultant) || 0);
+  if (isAdmin(u) && query.branch) add('l.branch_id = ?', Number(query.branch) || 0);
   return { where: where.join(' AND '), params };
 }
 
@@ -114,18 +109,19 @@ router.get('/leads', async (req, res, next) => {
     const page = Math.max(1, Number(req.query.page) || 1);
     const { rows: [{ total }] } = await db.query(`SELECT count(*)::int AS total FROM leads l WHERE ${where}`, params);
     const { rows: leads } = await db.query(
-      `SELECT l.*, p.name AS program_name, u.full_name AS consultant_name,
+      `SELECT l.*, p.name AS program_name, u.full_name AS consultant_name, b.name AS branch_name,
               (SELECT max(occurred_at) FROM interactions i WHERE i.lead_id = l.id AND i.kind = 'note') AS last_interaction_at
          FROM leads l
          LEFT JOIN programs p ON p.id = l.program_id
-         JOIN users u ON u.id = l.assigned_user_id
+         LEFT JOIN users u ON u.id = l.assigned_user_id
+         LEFT JOIN branches b ON b.id = l.branch_id
         WHERE ${where}
         ORDER BY l.updated_at DESC, l.id DESC
         LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
       params
     );
     let batches = [];
-    if (isAdmin(u)) {
+    if (A.canDistribute(u)) {
       ({ rows: batches } = await db.query(
         `SELECT id, name FROM import_batches WHERE organization_id = $1 AND status = 'done' ORDER BY created_at DESC LIMIT 50`,
         [u.organization_id]
@@ -145,53 +141,120 @@ router.get('/leads', async (req, res, next) => {
       filters: req.query,
       batches,
       programs: await getPrograms(u.organization_id),
-      consultants: isAdmin(u) ? await getConsultants(u.organization_id) : [],
+      consultants: A.canDistribute(u) ? await A.assignableUsers(u) : [],
+      branches: isAdmin(u) ? await A.branches(u.organization_id) : [],
     });
   } catch (e) {
     next(e);
   }
 });
 
-// Toplu dağıtım: filtredeki tüm adayları seçilen kişilere sırayla eşit dağıtır. Sadece yönetici.
-router.post('/leads/redistribute', async (req, res, next) => {
+const FILTER_KEYS = ['q', 'status', 'source', 'grade', 'program', 'batch', 'never_called', 'consultant', 'branch'];
+const asArray = (v) => (v === undefined || v === '' ? [] : Array.isArray(v) ? v : [v]);
+
+// Dağıtım (yönetici ve şube müdürü). Üç yol:
+//  mode=selected : işaretlenen adayları tek kişiye (veya havuza) ver
+//  mode=equal    : filtredeki tüm adayları seçilen kişilere sırayla eşit dağıt
+//  mode=counts   : filtredeki adaylardan her kişiye girilen sayı kadar ver (kalanlar değişmez)
+router.post('/leads/assign', async (req, res, next) => {
   const u = req.user;
   try {
-    if (!isAdmin(u)) return res.status(403).render('error', { title: 'Yetkisiz', message: 'Bu işlem yalnızca yöneticiler içindir.' });
+    if (!A.canDistribute(u)) return forbid(res, 'Dağıtım yalnızca yönetici ve şube müdürleri içindir.');
     const filters = {};
-    for (const k of ['q', 'status', 'source', 'grade', 'program', 'batch', 'never_called', 'consultant']) if (req.body[k]) filters[k] = req.body[k];
-    const back = '/leads?' + new URLSearchParams(filters).toString();
-    const ids = [].concat(req.body.user_ids || []).map(Number);
-    const consultants = (await getConsultants(u.organization_id)).filter((c) => ids.includes(c.id));
-    if (!consultants.length) {
-      req.session.flash = 'Dağıtım için en az bir danışman seçin.';
-      return res.redirect(back);
+    for (const k of FILTER_KEYS) if (req.body[k]) filters[k] = req.body[k];
+    const ret = String(req.body.return_to || '');
+    const back = /^\/leads\/\d+$/.test(ret) ? ret : '/leads?' + new URLSearchParams(filters).toString();
+    const fail = (msg) => { req.session.flash = msg; res.redirect(back); };
+    const allowed = await A.assignableUsers(u);
+    const byId = new Map(allowed.map((x) => [x.id, x]));
+    const mode = req.body.mode;
+
+    const where = [];
+    let params = [];
+    if (mode === 'selected') {
+      A.scopeLeads(u, where, params);
+      params.push(asArray(req.body.ids).map(Number).filter(Boolean));
+      where.push(`l.id = ANY($${params.length})`);
+    } else {
+      const f = buildLeadFilter(u, filters);
+      where.push(f.where);
+      params = f.params;
     }
-    const { where, params } = buildLeadFilter(u, filters);
+
+    let targetBranch = null;
+    let plan; // (lead) => { to, branch } | null
+    if (mode === 'selected') {
+      const t = req.body.target;
+      if (t === 'pool') {
+        if (isAdmin(u) && req.body.target_branch) {
+          const br = (await A.branches(u.organization_id)).find((b) => b.id === Number(req.body.target_branch));
+          if (!br) return fail('Şube geçersiz.');
+          targetBranch = br.id;
+        }
+        plan = (l) => ({ to: null, branch: targetBranch || l.branch_id });
+      } else {
+        const target = byId.get(Number(t));
+        if (!target) return fail('Atanacak kişiyi seçin.');
+        plan = (l) => ({ to: target.id, branch: target.branch_id || l.branch_id });
+      }
+    } else if (mode === 'equal') {
+      const users = asArray(req.body.user_ids).map(Number).map((id) => byId.get(id)).filter(Boolean);
+      if (!users.length) return fail('Dağıtım için en az bir kişi seçin.');
+      let i = 0;
+      plan = (l) => { const t = users[i++ % users.length]; return { to: t.id, branch: t.branch_id || l.branch_id }; };
+    } else if (mode === 'counts') {
+      const quota = [];
+      for (const x of allowed) {
+        const n = parseInt(req.body[`count_${x.id}`], 10);
+        if (n > 0) quota.push({ user: x, n });
+      }
+      if (!quota.length) return fail('En az bir kişiye adet girin.');
+      let qi = 0;
+      plan = () => {
+        while (qi < quota.length && quota[qi].n === 0) qi++;
+        if (qi >= quota.length) return null;
+        quota[qi].n--;
+        return { to: quota[qi].user.id, branch: quota[qi].user.branch_id };
+      };
+    } else return fail('Geçersiz işlem.');
+
     const client = await db.pool.connect();
-    let moved = 0;
     try {
       await client.query('BEGIN');
       const { rows: leads } = await client.query(
-        `SELECT l.id, l.status, l.assigned_user_id FROM leads l WHERE ${where} ORDER BY l.id FOR UPDATE`, params);
-      const target = leads.map((_, i) => consultants[i % consultants.length].id);
-      const changed = leads.map((l, i) => ({ ...l, to: target[i] })).filter((l) => l.to !== l.assigned_user_id);
-      const name = new Map(consultants.map((c) => [c.id, c.full_name]));
-      if (changed.length) {
+        `SELECT l.id, l.status, l.assigned_user_id, l.branch_id FROM leads l WHERE ${where.join(' AND ')} ORDER BY l.id FOR UPDATE`,
+        params
+      );
+      if (!leads.length) {
+        await client.query('ROLLBACK');
+        return fail('Seçili aday yok.');
+      }
+      const changes = [];
+      let touched = 0;
+      for (const l of leads) {
+        const p = plan(l);
+        if (!p) break;
+        touched++;
+        // Müdür şubesi dışına taşıyamaz (assignableUsers zaten şubeyle sınırlı; bu ek güvence).
+        if (A.isManager(u) && p.branch !== u.branch_id) continue;
+        if (p.to !== l.assigned_user_id || p.branch !== l.branch_id) changes.push({ ...l, to: p.to, newBranch: p.branch });
+      }
+      if (changes.length) {
         await client.query(
-          `UPDATE leads l SET assigned_user_id = t.uid, updated_at = now()
-             FROM unnest($1::int[], $2::int[]) AS t(id, uid) WHERE l.id = t.id`,
-          [changed.map((c) => c.id), changed.map((c) => c.to)]
+          `UPDATE leads l SET assigned_user_id = t.uid, branch_id = t.bid, updated_at = now()
+             FROM unnest($1::int[], $2::int[], $3::int[]) AS t(id, uid, bid) WHERE l.id = t.id`,
+          [changes.map((c) => c.id), changes.map((c) => c.to), changes.map((c) => c.newBranch)]
         );
+        const brNames = new Map((await A.branches(u.organization_id, { activeOnly: false })).map((b) => [b.id, b.name]));
         await client.query(
           `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, kind)
            SELECT $1, t.id, $2, t.status, t.note, 'system' FROM unnest($3::int[], $4::text[], $5::text[]) AS t(id, status, note)`,
-          [u.organization_id, u.id, changed.map((c) => c.id), changed.map((c) => c.status),
-            changed.map((c) => `Danışman ataması: ${name.get(c.to)}`)]
+          [u.organization_id, u.id, changes.map((c) => c.id), changes.map((c) => c.status),
+            changes.map((c) => (c.to ? `Danışman ataması: ${byId.get(c.to).full_name}` : `Şube havuzuna alındı: ${brNames.get(c.newBranch) || '-'}`))]
         );
       }
       await client.query('COMMIT');
-      moved = changed.length;
-      req.session.flash = `${leads.length} aday ${consultants.length} kişiye dağıtıldı (${moved} adayın danışmanı değişti).`;
+      req.session.flash = `${touched} aday işlendi, ${changes.length} adayın sorumlusu değişti.`;
     } catch (e) {
       await client.query('ROLLBACK');
       throw e;
@@ -211,6 +274,7 @@ router.get('/leads/new', async (req, res, next) => {
       values: { status: 'new', phone: req.query.phone || '' },
       errors: {},
       programs: await getPrograms(req.user.organization_id),
+      branches: isAdmin(req.user) ? await A.branches(req.user.organization_id) : [],
     });
   } catch (e) {
     next(e);
@@ -274,6 +338,14 @@ router.post('/leads', async (req, res, next) => {
   try {
     const { errors, values, phone, nextCallAt } = validateLead(req.body);
     await checkProgramFields(u.organization_id, values, errors);
+    // Şube: yönetici formdan seçer, diğerleri kendi şubesine kaydeder.
+    let branchId = u.branch_id;
+    const allBranches = isAdmin(u) ? await A.branches(u.organization_id) : [];
+    if (isAdmin(u)) {
+      values.branch_id = Number(req.body.branch_id) || null;
+      branchId = allBranches.some((b) => b.id === values.branch_id) ? values.branch_id : null;
+      if (!branchId && allBranches.length) errors.branch_id = 'Şube seçin.';
+    }
     let duplicate = null;
     if (phone && !errors.phone) {
       const dup = await findDuplicate(u.organization_id, phone);
@@ -286,6 +358,7 @@ router.post('/leads', async (req, res, next) => {
         errors,
         duplicate,
         programs: await getPrograms(u.organization_id),
+        branches: allBranches,
       });
     }
 
@@ -296,10 +369,10 @@ router.post('/leads', async (req, res, next) => {
       const { rows } = await client.query(
         `INSERT INTO leads (organization_id, full_name, phone, email, program_id, source, status,
                             assigned_user_id, created_by_user_id, next_call_at,
-                            parent_name, grade, yks_field, enroll_type, lessons)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+                            parent_name, grade, yks_field, enroll_type, lessons, branch_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
         [u.organization_id, values.full_name, phone, values.email || null, values.program_id, values.source,
-          values.status, u.id, nextCallAt, ...extraParams(values)]
+          values.status, u.id, nextCallAt, ...extraParams(values), branchId]
       );
       leadId = rows[0].id;
       await client.query(
@@ -317,6 +390,7 @@ router.post('/leads', async (req, res, next) => {
           title: 'Yeni Aday', values, errors,
           duplicate: dup ? duplicateMessage(dup, res.locals.fmtDate) : 'Bu telefon numarası sistemde kayıtlıdır.',
           programs: await getPrograms(u.organization_id),
+          branches: allBranches,
         });
       }
       throw e;
@@ -333,11 +407,12 @@ router.post('/leads', async (req, res, next) => {
 async function loadLead(req, res) {
   const { rows } = await db.query(
     `SELECT l.*, p.name AS program_name, a.full_name AS consultant_name, a.status AS consultant_status,
-            c.full_name AS creator_name, b.name AS batch_name
+            c.full_name AS creator_name, b.name AS batch_name, br.name AS branch_name
        FROM leads l
        LEFT JOIN import_batches b ON b.id = l.import_batch_id
+       LEFT JOIN branches br ON br.id = l.branch_id
        LEFT JOIN programs p ON p.id = l.program_id
-       JOIN users a ON a.id = l.assigned_user_id
+       LEFT JOIN users a ON a.id = l.assigned_user_id
        JOIN users c ON c.id = l.created_by_user_id
       WHERE l.id = $1 AND l.organization_id = $2`,
     [Number(req.params.id) || 0, req.user.organization_id]
@@ -348,7 +423,7 @@ async function loadLead(req, res) {
     return null;
   }
   if (!canAccess(req.user, lead)) {
-    res.status(403).render('error', { title: 'Yetkisiz', message: 'Bu aday başka bir danışmana ait. Yalnızca kendi kayıtlarınızı görebilirsiniz.' });
+    forbid(res, 'Bu aday başka bir danışmana veya şubeye ait. Yalnızca yetkili olduğunuz kayıtları görebilirsiniz.');
     return null;
   }
   return lead;
@@ -362,8 +437,11 @@ async function renderLead(req, res, lead, extra = {}) {
       ORDER BY i.occurred_at DESC, i.id DESC`,
     [lead.id]
   );
+  const u = req.user;
   res.status(extra.statusCode || 200).render('leads/show', {
     title: lead.full_name,
+    assignees: A.canDistribute(u) ? await A.assignableUsers(u, A.isAdmin(u) ? null : lead.branch_id) : [],
+    branches: A.isAdmin(u) ? await A.branches(u.organization_id) : [],
     lead,
     interactions,
     errors: {},
@@ -433,7 +511,6 @@ router.get('/leads/:id/edit', async (req, res, next) => {
       },
       errors: {},
       programs: await getPrograms(req.user.organization_id, lead.program_id),
-      consultants: isAdmin(req.user) ? await getConsultants(req.user.organization_id) : [],
     });
   } catch (e) {
     next(e);
@@ -448,15 +525,6 @@ router.post('/leads/:id/edit', async (req, res, next) => {
     if (!lead) return;
     const { errors, values, phone } = validateLead({ ...req.body, status: undefined, next_call_at: '' });
     await checkProgramFields(u.organization_id, values, errors);
-    let assignedTo = lead.assigned_user_id;
-    if (isAdmin(u) && req.body.assigned_user_id) {
-      const { rows } = await db.query(
-        `SELECT id FROM users WHERE id = $1 AND organization_id = $2 AND status = 'active'`,
-        [Number(req.body.assigned_user_id) || 0, u.organization_id]
-      );
-      if (rows[0]) assignedTo = rows[0].id;
-      else errors.assigned_user_id = 'Danışman geçersiz.';
-    }
     let duplicate = null;
     if (phone && !errors.phone) {
       const dup = await findDuplicate(u.organization_id, phone, lead.id);
@@ -466,18 +534,17 @@ router.post('/leads/:id/edit', async (req, res, next) => {
       return res.status(422).render('leads/edit', {
         title: 'Adayı Düzenle',
         lead,
-        values: { ...values, assigned_user_id: assignedTo },
+        values,
         errors,
         duplicate,
         programs: await getPrograms(u.organization_id, lead.program_id),
-        consultants: isAdmin(u) ? await getConsultants(u.organization_id) : [],
       });
     }
     await db.query(
-      `UPDATE leads SET full_name=$1, phone=$2, email=$3, program_id=$4, source=$5, assigned_user_id=$6,
-              parent_name=$8, grade=$9, yks_field=$10, enroll_type=$11, lessons=$12, updated_at=now()
-        WHERE id=$7`,
-      [values.full_name, phone, values.email || null, values.program_id, values.source, assignedTo, lead.id, ...extraParams(values)]
+      `UPDATE leads SET full_name=$1, phone=$2, email=$3, program_id=$4, source=$5,
+              parent_name=$7, grade=$8, yks_field=$9, enroll_type=$10, lessons=$11, updated_at=now()
+        WHERE id=$6`,
+      [values.full_name, phone, values.email || null, values.program_id, values.source, lead.id, ...extraParams(values)]
     );
     req.session.flash = 'Aday bilgileri güncellendi.';
     res.redirect(`/leads/${lead.id}`);
