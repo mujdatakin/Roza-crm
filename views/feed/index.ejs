@@ -1,5 +1,5 @@
 <%- include('../partials/header') %>
-<% const isAdm = user.role === 'admin'; const canPost = A.canDistribute(user); %>
+<% const isAdm = user.role === 'admin'; const canPost = A.canPostMessage(user); const canAnnounce = A.canDistribute(user); %>
 <div class="feed-grid">
   <section>
     <% if (canPost) { %>
@@ -7,17 +7,24 @@
       <form method="post" action="/feed" class="quick">
         <input type="hidden" name="_csrf" value="<%= csrf %>">
         <input type="hidden" name="kind" value="message">
-        <textarea name="body" rows="2" maxlength="5000" required placeholder="<%= isAdm ? 'Herkese bir mesaj yazın… (ör. Tebrikler arkadaşlar! Bugün sizden kayıt bekliyorum 💪)' : user.branch_name + ' ekibine bir mesaj yazın…' %>"></textarea>
+        <textarea name="body" rows="2" maxlength="5000" required placeholder="<%= isAdm ? 'Herkese bir mesaj yazın… (ör. Tebrikler arkadaşlar! Bugün sizden kayıt bekliyorum 💪)' : user.role === 'manager' ? user.branch_name + ' ekibine bir mesaj yazın…' : 'Bir mesaj yazın… (ör. Tebrikler Kadıköy ekibi! 👏)' %>"></textarea>
         <div class="quick-row">
           <% if (isAdm) { %>
           <select name="branch_id">
             <option value="">Tüm şubelere</option>
             <% branches.forEach(b => { %><option value="<%= b.id %>"><%= b.name %> şubesine</option><% }) %>
           </select>
-          <% } else { %><span class="muted small"><%= user.branch_name %> şubesine</span><% } %>
+          <% } else if (user.role === 'manager') { %><span class="muted small"><%= user.branch_name %> şubesine</span>
+          <% } else { %>
+          <select name="branch_id">
+            <option value="">Tüm şubelere</option>
+            <option value="own"><%= user.branch_name %> şubesine</option>
+          </select>
+          <% } %>
           <button class="primary">Gönder</button>
         </div>
       </form>
+      <% if (canAnnounce) { %>
       <details>
         <summary class="small">Başlıklı duyuru yaz (etiket<%= isAdm ? ', sabitleme' : '' %>)</summary>
         <form method="post" action="/feed">
@@ -41,6 +48,7 @@
           <button class="primary">Duyuruyu yayınla</button>
         </form>
       </details>
+      <% } %>
     </div>
     <% } %>
 

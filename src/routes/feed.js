@@ -105,14 +105,16 @@ router.get('/feed', async (req, res, next) => {
 router.post('/feed', async (req, res, next) => {
   try {
     const u = req.user;
-    if (!A.canDistribute(u)) return forbid(res, 'Duyuruyu yalnızca yönetici ve şube müdürleri yazabilir.');
     // kind=message: başlıksız, etiketsiz düz mesaj (tebrik, motivasyon...). Aksi halde duyuru.
     const isMessage = req.body.kind === 'message';
+    if (isMessage && !A.canPostMessage(u)) return forbid(res, 'Akışa mesaj yazma yetkiniz kapalı. Yöneticinizle görüşün.');
+    if (!isMessage && !A.canDistribute(u)) return forbid(res, 'Duyuruyu yalnızca yönetici ve şube müdürleri yazabilir.');
     const title = isMessage ? '' : String(req.body.title || '').trim().slice(0, 200);
     const body = String(req.body.body || '').trim().slice(0, 5000);
     const tag = isMessage ? null : F.TAGS.some((t) => t.key === req.body.tag) ? req.body.tag : 'general';
     let branchId = null;
     if (A.isManager(u)) branchId = u.branch_id;
+    else if (!A.isAdmin(u)) branchId = req.body.branch_id === 'own' ? u.branch_id : null; // danışman: tüm şubeler veya kendi şubesi
     else if (req.body.branch_id) {
       const br = (await A.branches(u.organization_id)).find((b) => b.id === Number(req.body.branch_id));
       if (!br) {

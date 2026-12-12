@@ -39,7 +39,7 @@ function createApp() {
       req.user = null;
       if (req.session.userId) {
         const { rows } = await db.query(
-          `SELECT u.id, u.organization_id, u.branch_id, u.full_name, u.email, u.role, u.status,
+          `SELECT u.id, u.organization_id, u.branch_id, u.full_name, u.email, u.role, u.status, u.can_post_feed,
                   o.name AS org_name, b.name AS branch_name
              FROM users u JOIN organizations o ON o.id = u.organization_id
              LEFT JOIN branches b ON b.id = u.branch_id

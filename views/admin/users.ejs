@@ -24,6 +24,13 @@
             <input name="password" type="password" placeholder="Yeni şifre" minlength="8" required>
             <button>Şifreyi sıfırla</button>
           </form>
+          <% if (u.role === 'consultant') { %>
+          <form method="post" action="/admin/users/<%= u.id %>/feed" class="inline">
+            <input type="hidden" name="_csrf" value="<%= csrf %>">
+            <input type="hidden" name="can_post_feed" value="<%= u.can_post_feed ? '0' : '1' %>">
+            <button title="Haber akışına mesaj yazma"><%= u.can_post_feed ? 'Akış yazma: Açık' : 'Akış yazma: Kapalı' %></button>
+          </form>
+          <% } %>
           <% if (u.id !== user.id) { %>
           <form method="post" action="/admin/users/<%= u.id %>/status" class="inline">
             <input type="hidden" name="_csrf" value="<%= csrf %>">

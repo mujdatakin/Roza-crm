@@ -14,6 +14,8 @@ const roleLabel = (k) => (ROLES.find((r) => r.key === k) || { label: k }).label;
 const isAdmin = (u) => !!u && u.role === 'admin';
 const isManager = (u) => !!u && u.role === 'manager';
 const canDistribute = (u) => isAdmin(u) || isManager(u);
+// Akışa düz mesaj: yönetici, müdür ve yetkisi kapatılmamış danışmanlar
+const canPostMessage = (u) => canDistribute(u) || (!!u && u.role === 'consultant' && u.can_post_feed !== false);
 
 function canSeeLead(u, lead) {
   if (!u || !lead || lead.organization_id !== u.organization_id) return false;
@@ -66,4 +68,4 @@ async function branches(orgId, { activeOnly = true } = {}) {
   return rows;
 }
 
-module.exports = { ROLES, roleLabel, isAdmin, isManager, canDistribute, canSeeLead, scopeLeads, assignableUsers, branches };
+module.exports = { ROLES, roleLabel, isAdmin, isManager, canDistribute, canPostMessage, canSeeLead, scopeLeads, assignableUsers, branches };

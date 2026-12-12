@@ -11,7 +11,7 @@ const MIN_PASSWORD = 8;
 
 async function listUsers(orgId) {
   const { rows } = await db.query(
-    `SELECT u.id, u.full_name, u.email, u.username, u.role, u.status, u.created_at, u.branch_id, b.name AS branch_name,
+    `SELECT u.id, u.full_name, u.email, u.username, u.role, u.status, u.can_post_feed, u.created_at, u.branch_id, b.name AS branch_name,
             (SELECT count(*) FROM leads l WHERE l.assigned_user_id = u.id)::int AS lead_count
        FROM users u LEFT JOIN branches b ON b.id = u.branch_id WHERE u.organization_id = $1
       ORDER BY u.status, b.name NULLS FIRST, (u.role = 'manager') DESC, u.full_name`,
@@ -139,6 +139,20 @@ router.post('/users/:id/role', async (req, res, next) => {
       await db.query('UPDATE leads SET branch_id = $1 WHERE assigned_user_id = $2', [branchId, target.id]);
     }
     req.session.flash = `${target.full_name}: ${A.roleLabel(role)}${branchId ? ' · ' + branches.find((b) => b.id === branchId).name : ''}.`;
+    res.redirect('/admin/users');
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Haber akışına mesaj yazma yetkisi (danışmanlar için)
+router.post('/users/:id/feed', async (req, res, next) => {
+  try {
+    const target = await findOrgUser(req);
+    if (!target) return res.status(404).render('error', { title: 'Bulunamadı', message: 'Kullanıcı bulunamadı.' });
+    const on = req.body.can_post_feed === '1';
+    await db.query('UPDATE users SET can_post_feed = $1 WHERE id = $2', [on, target.id]);
+    req.session.flash = `${target.full_name}: akışa mesaj yazma ${on ? 'açıldı' : 'kapatıldı'}.`;
     res.redirect('/admin/users');
   } catch (e) {
     next(e);

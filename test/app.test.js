@@ -400,7 +400,7 @@ test('haber akışı: duyurular, şube hedefi, sabitleme, okunmamış sayacı ve
 
   // Danışman yazamaz; müdür sadece kendi şubesine yazar ve sabitleyemez
   csrf = await csrfOf(ayse, '/feed');
-  assert.strictEqual((await ayse.post('/feed').type('form').send({ _csrf: csrf, body: 'x' })).status, 403);
+  assert.strictEqual((await ayse.post('/feed').type('form').send({ _csrf: csrf, body: 'x' })).status, 403); // duyuru yazamaz
   const km = await agentFor('kmudur@a.test', 'sifre1234');
   csrf = await csrfOf(km, '/feed');
   await km.post('/feed').type('form').send({ _csrf: csrf, body: 'Kadıköy toplantı Cuma 17:00', branch_id: '', pinned: '1' }).expect(302);
@@ -437,4 +437,36 @@ test('haber akışı: girişte akış açılır; düz mesaj (başlıksız, etike
   const f = await ayse.get('/feed?kind=message');
   assert.match(f.text, /Tebrikler arkadaşlar!/);
   assert.doesNotMatch(f.text, /2027 Fiyat Listesi/);
+});
+
+test('danışman akışa düz mesaj yazar; yönetici yetkisini kapatabilir', async () => {
+  const k2 = await agentFor('k2@a.test', 'sifre1234');
+  let csrf = await csrfOf(k2, '/feed');
+  assert.match((await k2.get('/feed')).text, /form method="post" action="\/feed" class="quick"/);
+  await k2.post('/feed').type('form').send({ _csrf: csrf, kind: 'message', body: 'Tebrikler Elif hocam!', branch_id: '' }).expect(302);
+  csrf = await csrfOf(k2, '/feed');
+  await k2.post('/feed').type('form').send({ _csrf: csrf, kind: 'message', body: 'Kadıköy ekibi çay molası', branch_id: 'own' }).expect(302);
+  const { rows } = await db.query(`SELECT body, branch_id, kind FROM posts WHERE author_id = (SELECT id FROM users WHERE email = 'k2@a.test') ORDER BY id`);
+  const kadikoy = await branchOf(orgA, 'Kadıköy');
+  assert.deepStrictEqual(rows, [
+    { body: 'Tebrikler Elif hocam!', branch_id: null, kind: 'message' },
+    { body: 'Kadıköy ekibi çay molası', branch_id: kadikoy, kind: 'message' },
+  ]);
+  // Danışman duyuru (başlık/etiket) yazamaz
+  csrf = await csrfOf(k2, '/feed');
+  assert.strictEqual((await k2.post('/feed').type('form').send({ _csrf: csrf, title: 'x', body: 'y', tag: 'price' })).status, 403);
+  // Kendi mesajını kaldırabilir, başkasınınkini kaldıramaz
+  const { rows: [own] } = await db.query(`SELECT id FROM posts WHERE body = 'Kadıköy ekibi çay molası'`);
+  const { rows: [other] } = await db.query(`SELECT id FROM posts WHERE body LIKE 'Tebrikler arkadaşlar!%'`);
+  assert.strictEqual((await k2.post(`/feed/${other.id}/hide`).type('form').send({ _csrf: csrf })).status, 403);
+  await k2.post(`/feed/${own.id}/hide`).type('form').send({ _csrf: csrf }).expect(302);
+
+  // Yönetici yetkiyi kapatır
+  const admin = await agentFor('admin@a.test', 'sifre1234');
+  const { rows: [u] } = await db.query(`SELECT id FROM users WHERE email = 'k2@a.test'`);
+  const ac = await csrfOf(admin, '/admin/users');
+  await admin.post(`/admin/users/${u.id}/feed`).type('form').send({ _csrf: ac, can_post_feed: '0' }).expect(302);
+  assert.doesNotMatch((await k2.get('/feed')).text, /class="quick"/);
+  csrf = await csrfOf(k2, '/feed');
+  assert.strictEqual((await k2.post('/feed').type('form').send({ _csrf: csrf, kind: 'message', body: 'z' })).status, 403);
 });

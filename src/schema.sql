@@ -157,3 +157,5 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS feed_seen_at TIMESTAMPTZ;
 -- v0.6: düz mesaj (tebrik, motivasyon vb.)
 ALTER TABLE posts DROP CONSTRAINT IF EXISTS posts_kind_check;
 ALTER TABLE posts ADD CONSTRAINT posts_kind_check CHECK (kind IN ('enrollment', 'announcement', 'message'));
+-- v0.7: danışmanların akışa mesaj yazma yetkisi (yönetici kişi bazında kapatabilir)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS can_post_feed BOOLEAN NOT NULL DEFAULT true;
