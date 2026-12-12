@@ -12,6 +12,7 @@
   <a class="brand" href="/feed"><%= user.org_name %></a>
   <nav>
     <a href="/feed" class="<%= path.startsWith('/feed') ? 'active' : '' %>">Haber Akışı<% if (feedUnread) { %> <span class="dot"><%= feedUnread %></span><% } %></a>
+    <a href="/tasks" class="<%= path.startsWith('/tasks') ? 'active' : '' %>">Görevlerim<% if (taskBadge.due) { %> <span class="dot <%= taskBadge.overdue ? '' : 'calm' %>"><%= taskBadge.due %></span><% } %></a>
     <a href="/leads" class="<%= path.startsWith('/leads') && path !== '/leads/new' ? 'active' : '' %>">Adaylar</a>
     <a href="/leads/new" class="<%= path === '/leads/new' ? 'active' : '' %>">+ Yeni Aday</a>
     <% if (A.canDistribute(user)) { %>

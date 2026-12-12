@@ -1,4 +1,4 @@
-# Roza CRM — Faz 1 çekirdek (v0.7)
+# Roza CRM — Faz 1 çekirdek (v0.8)
 
 Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Express + PostgreSQL, sunucu taraflı sayfalar (EJS).
 
@@ -30,8 +30,12 @@ Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Expres
   genel yönetici tüm şubelere veya tek şubeye duyuru yazar (Genel / Fiyat / Kampanya etiketi, sabitleme), şube müdürü kendi şubesine yazar;
   okunmamış duyuru rozeti, bugün / bu hafta şube kayıt sıralaması. Kaldırılan gönderi silinmez, gizlenir.
 
+- Görevler (/tasks): Geciken (kırmızı), Bugün, Yaklaşan. Hatırlatma tarihi girilince görev kendiliğinden açılır; tarih değişirse eskisi iptal olur.
+  Görev "Tamamla" ile görüşme notu adayın geçmişine işlenir; aday sayfasından görüşme girilince vadesi gelmiş görevler de kapanır.
+  Yönetici/müdür görev atar; numara kayıtlıysa adaya bağlanır, değilse görev tamamlanınca aday kaydı açılır. Menüde görev rozeti.
+
 ## Henüz yok (sonraki adımlar)
-Görev atama ekranı (Bugün / Geciken / Yaklaşan), gelişmiş arama (tarih aralığı), yönetici dashboard'u, SMS.
+Gelişmiş arama (tarih aralığı), yönetici dashboard'u, SMS.
 
 ## Kurulum
 ```bash

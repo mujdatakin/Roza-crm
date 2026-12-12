@@ -159,3 +159,25 @@ ALTER TABLE posts DROP CONSTRAINT IF EXISTS posts_kind_check;
 ALTER TABLE posts ADD CONSTRAINT posts_kind_check CHECK (kind IN ('enrollment', 'announcement', 'message'));
 -- v0.7: danışmanların akışa mesaj yazma yetkisi (yönetici kişi bazında kapatabilir)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS can_post_feed BOOLEAN NOT NULL DEFAULT true;
+
+-- v0.8: görevler (arama görevleri)
+CREATE TABLE IF NOT EXISTS tasks (
+  id                 SERIAL PRIMARY KEY,
+  organization_id    INTEGER NOT NULL REFERENCES organizations(id),
+  branch_id          INTEGER REFERENCES branches(id),
+  assigned_user_id   INTEGER NOT NULL REFERENCES users(id),
+  created_by_user_id INTEGER NOT NULL REFERENCES users(id),
+  lead_id            INTEGER REFERENCES leads(id),   -- boşsa aday henüz kayıtlı değil
+  lead_name          TEXT,
+  phone              TEXT,
+  program_id         INTEGER REFERENCES programs(id),
+  due_at             TIMESTAMPTZ NOT NULL,
+  description        TEXT,
+  source             TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'reminder')),
+  status             TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'done', 'cancelled')),
+  completed_at       TIMESTAMPTZ,
+  interaction_id     INTEGER REFERENCES interactions(id),
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tasks_user_idx ON tasks (assigned_user_id, status, due_at);
+CREATE INDEX IF NOT EXISTS tasks_lead_idx ON tasks (lead_id, status);

@@ -109,7 +109,12 @@
     </div>
   </section>
 
-  <aside class="card board">
+  <aside>
+  <a class="card my-tasks <%= taskBadge.overdue ? 'has-overdue' : '' %>" href="/tasks">
+    <strong>Görevlerim</strong>
+    <span><b><%= taskBadge.due - taskBadge.overdue %></b> bugün<% if (taskBadge.overdue) { %> · <b class="red"><%= taskBadge.overdue %></b> geciken<% } %></span>
+  </a>
+  <div class="card board">
     <h2>Şube kayıt sıralaması</h2>
     <table class="list">
       <thead><tr><th>#</th><th>Şube</th><th>Bugün</th><th>Bu hafta</th></tr></thead>
@@ -123,6 +128,7 @@
       </tbody>
     </table>
     <p class="muted small">Kesin kayda dönen adaylardan sayılır. Hafta Pazartesi başlar.</p>
+  </div>
   </aside>
 </div>
 <%- include('../partials/footer') %>

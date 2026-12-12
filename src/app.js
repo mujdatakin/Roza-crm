@@ -77,14 +77,20 @@ function createApp() {
     res.locals.path = req.path;
     res.locals.flash = req.session.flash;
     res.locals.feedUnread = 0;
+    res.locals.taskBadge = { overdue: 0, due: 0 };
     delete req.session.flash;
     if (!req.user || req.method !== 'GET' || req.path.startsWith('/api')) return next();
-    require('./routes/feed').unreadCount(req.user).then((n) => { res.locals.feedUnread = n; next(); }, next);
+    Promise.all([require('./routes/feed').unreadCount(req.user), require('./routes/tasks').badge(req.user)]).then(([n, t]) => {
+      res.locals.feedUnread = n;
+      res.locals.taskBadge = t;
+      next();
+    }, next);
   });
 
   app.use(require('./routes/auth'));
   app.use(require('./routes/leads'));
   app.use(require('./routes/feed'));
+  app.use(require('./routes/tasks'));
   app.use('/admin', require('./routes/admin'));
   app.use('/imports', require('./routes/imports'));
 

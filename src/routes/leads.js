@@ -5,6 +5,7 @@ const { normalizePhone } = require('../phone');
 const { requireLogin, forbid } = require('../auth');
 const A = require('../access');
 const { postEnrollment } = require('../feed');
+const T = require('../tasks');
 const { isAdmin } = A;
 
 const router = express.Router();
@@ -246,6 +247,7 @@ router.post('/leads/assign', async (req, res, next) => {
              FROM unnest($1::int[], $2::int[], $3::int[]) AS t(id, uid, bid) WHERE l.id = t.id`,
           [changes.map((c) => c.id), changes.map((c) => c.to), changes.map((c) => c.newBranch)]
         );
+        await T.moveReminderTasks(client, changes.map((c) => c.id), changes.map((c) => c.to));
         const brNames = new Map((await A.branches(u.organization_id, { activeOnly: false })).map((b) => [b.id, b.name]));
         await client.query(
           `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, kind)
@@ -382,6 +384,7 @@ router.post('/leads', async (req, res, next) => {
         [u.organization_id, leadId, u.id, values.status, values.note || null, nextCallAt]
       );
       if (values.status === 'enrolled') await postEnrollment(client, leadId);
+      if (nextCallAt) await T.setReminderTask(client, { leadId, dueAt: nextCallAt, actorId: u.id, note: values.note });
       await client.query('COMMIT');
     } catch (e) {
       await client.query('ROLLBACK');
@@ -477,9 +480,9 @@ router.post('/leads/:id/interactions', async (req, res, next) => {
     const client = await db.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query(
+      const { rows: [ins] } = await client.query(
         `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, next_call_at)
-         VALUES ($1,$2,$3,$4,$5,$6)`,
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
         [lead.organization_id, lead.id, req.user.id, values.status, values.note, nextCallAt || null]
       );
       await client.query(
@@ -487,6 +490,9 @@ router.post('/leads/:id/interactions', async (req, res, next) => {
         [values.status, nextCallAt || null, lead.id]
       );
       if (values.status === 'enrolled') await postEnrollment(client, lead.id);
+      // Görüşme yapıldı: vadesi gelmiş görevler tamamlanır, yeni hatırlatma tarihi yeni görev olur.
+      await T.completeDueTasks(client, { leadId: lead.id, userId: req.user.id, interactionId: ins.id });
+      await T.setReminderTask(client, { leadId: lead.id, dueAt: nextCallAt || null, actorId: req.user.id, note: values.note });
       await client.query('COMMIT');
     } catch (e) {
       await client.query('ROLLBACK');

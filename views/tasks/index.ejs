@@ -1,0 +1,106 @@
+<%- include('../partials/header') %>
+<% const dist = A.canDistribute(user); const team = view === 'team'; %>
+<div class="card">
+  <div class="head">
+    <h1><%= team ? 'Ekibin Görevleri' : 'Görevlerim' %></h1>
+    <% if (dist) { %>
+    <div class="tabs">
+      <a class="button <%= team ? '' : 'primary' %>" href="/tasks">Görevlerim</a>
+      <a class="button <%= team ? 'primary' : '' %>" href="/tasks?view=team">Ekibin görevleri</a>
+    </div>
+    <% } %>
+  </div>
+  <div class="stats tasks-stats">
+    <div class="bad"><strong><%= groups.overdue.length %></strong><span>Geciken</span></div>
+    <div class="warn"><strong><%= groups.today.length %></strong><span>Bugün</span></div>
+    <div><strong><%= groups.upcoming.length %></strong><span>Yaklaşan</span></div>
+    <div class="ok"><strong><%= doneToday %></strong><span>Bugün tamamladığım</span></div>
+  </div>
+  <% if (error) { %><div class="alert"><%= error %></div><% } %>
+  <% if (team) { %>
+  <form class="filters" method="get" action="/tasks">
+    <input type="hidden" name="view" value="team">
+    <select name="user">
+      <option value="">Tüm ekip</option>
+      <% assignees.forEach(a => { %><option value="<%= a.id %>" <%= String(filters.user) === String(a.id) ? 'selected' : '' %>><%= a.full_name %><%= user.role === 'admin' && a.branch_name ? ' · ' + a.branch_name : '' %></option><% }) %>
+    </select>
+    <button>Filtrele</button>
+  </form>
+  <% } %>
+</div>
+
+<% const sections = [['overdue', 'Geciken Görevler', 'overdue'], ['today', 'Bugün Yapılacaklar', 'today'], ['upcoming', 'Yaklaşan Görevler', 'upcoming']]; %>
+<% sections.forEach(([key, label, cls]) => { const list = groups[key]; %>
+<section class="card task-group <%= cls %>">
+  <h2><%= key === 'overdue' && list.length ? '⚠️ ' : '' %><%= label %> <span class="muted small">(<%= list.length %>)</span></h2>
+  <% if (!list.length) { %><p class="muted small"><%= key === 'overdue' ? 'Geciken görev yok. 👍' : 'Görev yok.' %></p><% } %>
+  <% list.forEach(t => { %>
+  <div class="task <%= cls %>">
+    <div class="task-main">
+      <div class="task-time"><%= key === 'upcoming' ? fmtDate(t.due_at) : fmtDate(t.due_at).slice(-5) %><% if (key === 'overdue') { %><br><span class="small"><%= fmtDate(t.due_at, false) %></span><% } %></div>
+      <div class="task-body">
+        <div>
+          <% if (t.lead_id) { %><a href="/leads/<%= t.lead_id %>"><strong><%= t.lead_name %></strong></a><% } else { %><strong><%= t.lead_name %></strong> <span class="badge">Kayıtlı değil</span><% } %>
+          · <a href="tel:+<%= t.phone %>"><%= formatPhone(t.phone) %></a>
+          <% if (t.program_name) { %> · <%= t.program_name %><% } %>
+          <% if (t.lead_status) { %> <span class="badge s-<%= t.lead_status %>"><%= C.statusLabel(t.lead_status) %></span><% } %>
+        </div>
+        <% if (t.description) { %><div class="note"><%= t.description %></div><% } %>
+        <div class="muted small">
+          <%= t.source === 'reminder' ? 'Hatırlatma' : 'Görev: ' + t.creator_name %><% if (team) { %> · Sorumlu: <strong><%= t.assignee_name %></strong><% } %>
+        </div>
+      </div>
+    </div>
+    <details class="complete" <%= openTask === t.id ? 'open' : '' %>>
+      <summary class="button primary">Tamamla</summary>
+      <form method="post" action="/tasks/<%= t.id %>/complete">
+        <input type="hidden" name="_csrf" value="<%= csrf %>">
+        <input type="hidden" name="view" value="<%= view %>">
+        <div class="row">
+          <label>Görüşme durumu
+            <select name="status"><% C.STATUSES.forEach(s => { %><option value="<%= s.key %>" <%= (t.lead_status || 'informed') === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %></select>
+          </label>
+          <label>Sonraki hatırlatma<input type="datetime-local" name="next_call_at"></label>
+        </div>
+        <label>Görüşme notu *<textarea name="note" rows="2" required></textarea></label>
+        <button class="primary">Kaydet ve tamamla</button>
+      </form>
+      <% if (dist) { %>
+      <form method="post" action="/tasks/<%= t.id %>/cancel" class="inline" onsubmit="return confirm('Görev iptal edilsin mi?')">
+        <input type="hidden" name="_csrf" value="<%= csrf %>"><button class="link-btn">Görevi iptal et</button>
+      </form>
+      <% } %>
+    </details>
+  </div>
+  <% }) %>
+</section>
+<% }) %>
+
+<% if (dist) { %>
+<details class="card narrow" <%= error && !openTask ? 'open' : '' %> id="new-task">
+  <summary><strong>+ Yeni görev ata</strong></summary>
+  <form method="post" action="/tasks">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label>Danışman *
+      <select name="assigned_user_id" required>
+        <option value="">— Seçin —</option>
+        <% assignees.forEach(a => { %><option value="<%= a.id %>" <%= String(values.assigned_user_id) === String(a.id) ? 'selected' : '' %>><%= a.full_name %><%= user.role === 'admin' && a.branch_name ? ' · ' + a.branch_name : '' %></option><% }) %>
+      </select>
+    </label>
+    <div class="row">
+      <label>Telefon *<input name="phone" type="tel" value="<%= values.phone || '' %>" placeholder="0532 123 45 67" required></label>
+      <label>Aday ad soyad<input name="lead_name" value="<%= values.lead_name || '' %>" placeholder="Kayıtlı değilse zorunlu"></label>
+    </div>
+    <div class="row">
+      <label>Program
+        <select name="program_id"><option value="">—</option><% programs.forEach(p => { %><option value="<%= p.id %>" <%= String(values.program_id) === String(p.id) ? 'selected' : '' %>><%= p.name %></option><% }) %></select>
+      </label>
+      <label>Aranacak tarih/saat *<input type="datetime-local" name="due_at" value="<%= values.due_at || '' %>" required></label>
+    </div>
+    <label>Görev notu<textarea name="description" rows="2" placeholder="ör. Bursluluk sonucunu ve %50 burs teklifini ilet"><%= values.description || '' %></textarea></label>
+    <p class="muted small">Numara sistemde kayıtlıysa görev o adaya bağlanır. Kayıtlı değilse danışman görevi tamamladığında aday kaydı kendiliğinden açılır.</p>
+    <button class="primary">Görevi ata</button>
+  </form>
+</details>
+<% } %>
+<%- include('../partials/footer') %>
