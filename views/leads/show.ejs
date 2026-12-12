@@ -21,6 +21,7 @@
       <% if (lead.extra) { Object.entries(lead.extra).forEach(([k, v]) => { %><dt><%= k %></dt><dd><%= v %></dd><% }) } %>
     </dl>
     <a class="button" href="/leads/<%= lead.id %>/edit">Bilgileri düzenle</a>
+    <% if (!enrollment) { %><a class="button enroll-btn" href="/leads/<%= lead.id %>/enroll">🎓 Kesin kayıt yap</a><% } %>
     <% if (assignees.length) { %>
     <form method="post" action="/leads/assign" class="assign-one">
       <input type="hidden" name="_csrf" value="<%= csrf %>">
@@ -63,6 +64,41 @@
     </form>
   </section>
 </div>
+
+<% if (enrollment) { const en = enrollment; %>
+<section class="card enrollment-card">
+  <div class="head">
+    <h2>🎓 Kayıt Bilgileri <span class="muted small"><%= en.term %></span></h2>
+    <% if (user.role !== 'consultant' || en.created_by === user.id) { %><a class="button" href="/leads/<%= lead.id %>/enroll">Düzenle</a><% } %>
+  </div>
+  <div class="summary">
+    <div><span>Liste</span><strong><%= E.fmtMoney(en.list_price) %></strong></div>
+    <div><span>İndirim<%= Number(en.discount_percent) ? ' (%' + Number(en.discount_percent) + ')' : '' %></span><strong><%= E.fmtMoney(en.discount_amount) %></strong></div>
+    <div class="net"><span>Net tutar</span><strong><%= E.fmtMoney(en.net_amount) %></strong></div>
+    <div><span>Peşinat</span><strong><%= E.fmtMoney(en.down_payment) %></strong></div>
+  </div>
+  <dl class="info">
+    <dt>Program</dt><dd><%= en.program_name || '—' %><%= en.enroll_type ? ' · ' + C.enrollTypeLabel(en.enroll_type) : '' %></dd>
+    <dt>Ödeme</dt><dd><%= E.paymentLabel(en.payment_method) %><%= en.installment_count ? ' · ' + en.installment_count + ' taksit' : ' · Peşin' %></dd>
+    <% if (en.contract_no) { %><dt>Sözleşme no</dt><dd><%= en.contract_no %></dd><% } %>
+    <dt>Kaydı yapan</dt><dd><%= en.creator_name %> · <%= fmtDate(en.created_at) %></dd>
+    <% if (en.notes) { %><dt>Not</dt><dd class="note"><%= en.notes %></dd><% } %>
+  </dl>
+  <% if (en.installments.length) { %>
+  <details <%= en.installments.length <= 13 ? 'open' : '' %>>
+    <summary><strong>Ödeme planı</strong> (<%= en.installments.length %> satır)</summary>
+    <table class="list plan">
+      <thead><tr><th>#</th><th>Vade</th><th>Tutar</th><th>Durum</th></tr></thead>
+      <tbody>
+      <% en.installments.forEach(i => { %>
+        <tr><td><%= i.no === 0 ? 'Peşinat' : i.no + '. taksit' %></td><td><%= fmtDate(i.due_date, false) %></td><td><%= E.fmtMoney(i.amount) %></td><td><%= i.status === 'paid' ? 'Ödendi' : 'Bekliyor' %></td></tr>
+      <% }) %>
+      </tbody>
+    </table>
+  </details>
+  <% } %>
+</section>
+<% } %>
 
 <section class="card">
   <h2>Görüşme Geçmişi <span class="muted small">(<%= interactions.length %>)</span></h2>

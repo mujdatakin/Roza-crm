@@ -217,11 +217,17 @@ router.post('/tasks/:id/complete', async (req, res, next) => {
           const { rows: [nl] } = await client.query(
             `INSERT INTO leads (organization_id, full_name, phone, program_id, source, status, assigned_user_id, created_by_user_id, branch_id)
              VALUES ($1,$2,$3,$4,'other',$5,$6,$7,$8) RETURNING id`,
-            [u.organization_id, task.lead_name, task.phone, task.program_id, status, task.assigned_user_id, u.id, task.branch_id]
+            [u.organization_id, task.lead_name, task.phone, task.program_id, status === 'enrolled' ? 'new' : status, task.assigned_user_id, u.id, task.branch_id]
           );
           leadId = nl.id;
         }
         await client.query('UPDATE tasks SET lead_id = $1 WHERE id = $2', [leadId, task.id]);
+      }
+      // Kesin kayıt seçildiyse ve kayıt bilgisi yoksa: kayıt formuna geç (görev orada tamamlanır)
+      if (status === 'enrolled' && !(await client.query('SELECT 1 FROM enrollments WHERE lead_id = $1', [leadId])).rowCount) {
+        await client.query('COMMIT');
+        req.session.enrollStash = { leadId, note, taskId: task.id };
+        return res.redirect(`/leads/${leadId}/enroll`);
       }
       const { rows: [ins] } = await client.query(
         `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, next_call_at)

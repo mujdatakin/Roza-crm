@@ -1,4 +1,4 @@
-# Roza CRM — Faz 1 çekirdek (v0.8)
+# Roza CRM — Faz 1 çekirdek (v0.9)
 
 Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Express + PostgreSQL, sunucu taraflı sayfalar (EJS).
 
@@ -34,8 +34,13 @@ Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Expres
   Görev "Tamamla" ile görüşme notu adayın geçmişine işlenir; aday sayfasından görüşme girilince vadesi gelmiş görevler de kapanır.
   Yönetici/müdür görev atar; numara kayıtlıysa adaya bağlanır, değilse görev tamamlanınca aday kaydı açılır. Menüde görev rozeti.
 
+- Kesin kayıt formu: aday "Kesin Kayıt Oldu" durumuna yalnızca bu formla geçer (görüşme, görev ve yeni aday formları buraya yönlendirir).
+  Dönem, program/tür, liste fiyatı, burs/indirim % (bursluluk listesindeki oran önerilir), ek indirim, net tutar, peşinat,
+  taksit sayısı (en çok 36), ilk taksit tarihi, ödeme yöntemi, sözleşme no. Taksit planı otomatik ve canlı hesaplanır
+  (kuruş farkı son taksitte). Aday sayfasında kayıt özeti ve ödeme planı. Tutarlar haber akışında görünmez.
+
 ## Henüz yok (sonraki adımlar)
-Gelişmiş arama (tarih aralığı), yönetici dashboard'u, SMS.
+Taksit tahsilatı (ödendi işaretleme, geciken ödemeler), gelişmiş arama (tarih aralığı), yönetici dashboard'u, SMS.
 
 ## Kurulum
 ```bash

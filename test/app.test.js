@@ -30,6 +30,14 @@ async function addUser(orgId, email, role = 'consultant', name = email, branch =
   );
   return rows[0].id;
 }
+// Kesin kayıt formunu doldur (varsayılan: 60.000 liste, 10.000 peşinat, 5 taksit)
+async function enroll(agent, leadUrl, fields = {}) {
+  const csrf = await csrfOf(agent, `${leadUrl}/enroll`);
+  return agent.post(`${leadUrl}/enroll`).type('form').send({
+    _csrf: csrf, term: '2026-2027', list_price: '60.000', discount_percent: '0', extra_discount: '', down_payment: '10.000',
+    installment_count: '5', first_due_date: '2027-01-15', payment_method: 'note', ...fields,
+  });
+}
 async function createLead(agent, fields) {
   const csrf = await csrfOf(agent);
   return agent.post('/leads').type('form').send({ _csrf: csrf, source: 'phone', status: 'new', ...fields });
@@ -114,7 +122,10 @@ test('görüşme geçmişi: eklenir, sıralanır, adayın durumu güncellenir', 
   let csrf = await csrfOf(a, url);
   await a.post(`${url}/interactions`).type('form').send({ _csrf: csrf, status: 'appointment', note: 'Cuma 14:00 randevu', next_call_at: '2026-12-18T14:00' }).expect(302);
   csrf = await csrfOf(a, url);
-  await a.post(`${url}/interactions`).type('form').send({ _csrf: csrf, status: 'enrolled', note: 'Kesin kayıt yaptı' }).expect(302);
+  const toEnroll = await a.post(`${url}/interactions`).type('form').send({ _csrf: csrf, status: 'enrolled', note: 'Kesin kayıt yaptı' });
+  assert.strictEqual(toEnroll.headers.location, `${url}/enroll`); // kayıt bilgisi olmadan kesin kayıt olmaz
+  assert.match((await a.get(`${url}/enroll`)).text, /Kesin kayıt yaptı<\/textarea>/); // not taşındı
+  await enroll(a, url, { note: 'Kesin kayıt yaptı' }).then((r2) => assert.strictEqual(r2.status, 302));
 
   const page = await a.get(url);
   const i1 = page.text.indexOf('Kesin kayıt yaptı');
@@ -352,10 +363,11 @@ test('haber akışı: kesin kayıt otomatik düşer, telefon ve soyadı görünm
   const k1 = await agentFor('k1@a.test', 'sifre1234');
   const { rows: [lead] } = await db.query(`SELECT id FROM leads WHERE assigned_user_id = (SELECT id FROM users WHERE email = 'k1@a.test') ORDER BY id LIMIT 1`);
   await db.query(`UPDATE leads SET full_name = 'Elif Sena Korkmaz', program_id = (SELECT id FROM programs WHERE name = 'YKS' AND organization_id = $2), enroll_type = 'yks_full' WHERE id = $1`, [lead.id, orgA]);
-  for (let i = 0; i < 2; i++) {
-    const csrf = await csrfOf(k1, `/leads/${lead.id}`);
-    await k1.post(`/leads/${lead.id}/interactions`).type('form').send({ _csrf: csrf, status: 'enrolled', note: 'Sözleşme imzalandı' }).expect(302);
-  }
+  await enroll(k1, `/leads/${lead.id}`, { program_id: '', enroll_type: '' }).then((r2) => assert.strictEqual(r2.status, 302));
+  // Kayıt bilgisi varken tekrar "kesin kayıt" görüşmesi normal görüşme olarak eklenir, akışa ikinci kez düşmez
+  const csrf2 = await csrfOf(k1, `/leads/${lead.id}`);
+  const again = await k1.post(`/leads/${lead.id}/interactions`).type('form').send({ _csrf: csrf2, status: 'enrolled', note: 'Sözleşme imzalandı' });
+  assert.strictEqual(again.headers.location, `/leads/${lead.id}`);
   const { rows } = await db.query(`SELECT body, branch_id FROM posts WHERE lead_id = $1`, [lead.id]);
   assert.strictEqual(rows.length, 1);
   assert.strictEqual(rows[0].body, 'Kadıköy şubesi: Elif Sena K. YKS · YKS Programı (TYT + AYT) programına kesin kayıt oldu (Danışman: Kadıköy Danışman 1).');
@@ -369,7 +381,10 @@ test('haber akışı: kesin kayıt otomatik düşer, telefon ve soyadı görünm
   assert.match(feed.text, /🥇<\/td>\s*<td>Kadıköy<\/td><td>2<\/td><td><strong>2<\/strong>/); // Zeynep (danışmanıyla Kadıköy'e taşındı) + Elif
   // Yeni aday formunda doğrudan kesin kayıt da düşer
   const r = await createLead(ayse, { full_name: 'Doğrudan Kayıt', phone: '05360000001', status: 'enrolled' });
-  const id = Number(r.headers.location.split('/').pop());
+  assert.match(r.headers.location, /\/enroll$/);
+  const id = Number(r.headers.location.split('/')[2]);
+  assert.strictEqual((await db.query('SELECT status FROM leads WHERE id = $1', [id])).rows[0].status, 'new');
+  assert.strictEqual((await enroll(ayse, `/leads/${id}`)).status, 302);
   assert.strictEqual((await db.query('SELECT count(*)::int AS n FROM posts WHERE lead_id = $1', [id])).rows[0].n, 1);
 });
 

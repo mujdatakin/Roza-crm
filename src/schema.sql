@@ -181,3 +181,38 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS tasks_user_idx ON tasks (assigned_user_id, status, due_at);
 CREATE INDEX IF NOT EXISTS tasks_lead_idx ON tasks (lead_id, status);
+
+-- v0.9: kesin kayıt bilgileri ve taksit planı
+CREATE TABLE IF NOT EXISTS enrollments (
+  id                SERIAL PRIMARY KEY,
+  organization_id   INTEGER NOT NULL REFERENCES organizations(id),
+  branch_id         INTEGER REFERENCES branches(id),
+  lead_id           INTEGER NOT NULL UNIQUE REFERENCES leads(id),
+  program_id        INTEGER REFERENCES programs(id),
+  enroll_type       TEXT,
+  term              TEXT NOT NULL,                 -- eğitim dönemi, ör. 2026-2027
+  list_price        NUMERIC(12,2) NOT NULL,
+  discount_percent  NUMERIC(5,2) NOT NULL DEFAULT 0,  -- burs / indirim oranı
+  discount_amount   NUMERIC(12,2) NOT NULL DEFAULT 0, -- oran + ek indirim toplamı (TL)
+  net_amount        NUMERIC(12,2) NOT NULL,
+  down_payment      NUMERIC(12,2) NOT NULL DEFAULT 0,
+  installment_count INTEGER NOT NULL DEFAULT 0,
+  first_due_date    DATE,
+  payment_method    TEXT NOT NULL,
+  contract_no       TEXT,
+  notes             TEXT,
+  consultant_id     INTEGER REFERENCES users(id),
+  created_by        INTEGER NOT NULL REFERENCES users(id),
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS installments (
+  id            SERIAL PRIMARY KEY,
+  enrollment_id INTEGER NOT NULL REFERENCES enrollments(id) ON DELETE CASCADE,
+  no            INTEGER NOT NULL,                -- 0 = peşinat
+  due_date      DATE NOT NULL,
+  amount        NUMERIC(12,2) NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid')),
+  paid_at       TIMESTAMPTZ,
+  UNIQUE (enrollment_id, no)
+);

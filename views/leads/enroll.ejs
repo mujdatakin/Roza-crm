@@ -1,0 +1,114 @@
+<%- include('../partials/header') %>
+<div class="card narrow wide">
+  <h1><%= existing ? 'Kayıt Bilgilerini Düzenle' : 'Kesin Kayıt' %></h1>
+  <p class="muted"><strong><%= lead.full_name %></strong> · <%= formatPhone(lead.phone) %><%= lead.branch_name ? ' · ' + lead.branch_name : '' %></p>
+  <% if (errors.form) { %><div class="alert"><%= errors.form %></div><% } %>
+  <form method="post" action="/leads/<%= lead.id %>/enroll" id="enroll-form">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <div class="row">
+      <label>Program
+        <select name="program_id" id="program">
+          <option value="">— Seçin —</option>
+          <% programs.forEach(p => { %><option value="<%= p.id %>" data-yks="<%= p.is_yks ? 1 : 0 %>" <%= String(values.program_id) === String(p.id) ? 'selected' : '' %>><%= p.name %></option><% }) %>
+        </select>
+      </label>
+      <label>Program türü
+        <select name="enroll_type" id="enroll-type">
+          <option value="">— Seçin —</option>
+          <% C.ENROLL_TYPES.forEach(t => { %><option value="<%= t.key %>" data-yks-only="<%= t.yksOnly ? 1 : 0 %>" <%= values.enroll_type === t.key ? 'selected' : '' %>><%= t.label %></option><% }) %>
+        </select>
+      </label>
+    </div>
+    <% ['program_id','enroll_type'].forEach(k => { if (errors[k]) { %><div class="err"><%= errors[k] %></div><% } }) %>
+    <div class="row">
+      <label>Eğitim dönemi *<input name="term" value="<%= values.term %>" required></label>
+      <label>Sözleşme no<input name="contract_no" value="<%= values.contract_no %>"></label>
+    </div>
+    <% if (errors.term) { %><div class="err"><%= errors.term %></div><% } %>
+
+    <h2 class="sub">Ücret</h2>
+    <div class="row3">
+      <label>Kayıt tutarı (liste) *<input name="list_price" class="money" inputmode="decimal" value="<%= values.list_price %>" placeholder="ör. 60.000" required></label>
+      <label>Burs / indirim %<input name="discount_percent" inputmode="decimal" value="<%= values.discount_percent %>" placeholder="0"></label>
+      <label>Ek indirim (₺)<input name="extra_discount" class="money" inputmode="decimal" value="<%= values.extra_discount || '' %>" placeholder="0"></label>
+    </div>
+    <% ['list_price','discount_percent','extra_discount'].forEach(k => { if (errors[k]) { %><div class="err"><%= errors[k] %></div><% } }) %>
+    <div class="row3">
+      <label>Peşinat (₺)<input name="down_payment" class="money" inputmode="decimal" value="<%= values.down_payment %>" placeholder="0"></label>
+      <label>Taksit sayısı<input name="installment_count" type="number" min="0" max="<%= E.MAX_INSTALLMENTS %>" value="<%= values.installment_count %>"></label>
+      <label>İlk taksit tarihi<input name="first_due_date" type="date" value="<%= values.first_due_date %>"></label>
+    </div>
+    <% ['down_payment','installment_count','first_due_date'].forEach(k => { if (errors[k]) { %><div class="err"><%= errors[k] %></div><% } }) %>
+    <label>Ödeme yöntemi *
+      <select name="payment_method">
+        <% E.PAYMENT_METHODS.forEach(p => { %><option value="<%= p.key %>" <%= values.payment_method === p.key ? 'selected' : '' %>><%= p.label %></option><% }) %>
+      </select>
+    </label>
+
+    <div class="summary" id="summary">
+      <div><span>Liste</span><strong id="s-list">—</strong></div>
+      <div><span>İndirim</span><strong id="s-disc">—</strong></div>
+      <div class="net"><span>Net tutar</span><strong id="s-net">—</strong></div>
+      <div><span>Taksit</span><strong id="s-inst">—</strong></div>
+    </div>
+    <table class="list plan" id="plan"><thead><tr><th>#</th><th>Vade</th><th>Tutar</th></tr></thead><tbody></tbody></table>
+
+    <label>Kayıt notu (sözleşme detayı vb.)<textarea name="notes" rows="2"><%= values.notes %></textarea></label>
+    <% if (!existing) { %>
+    <label>Görüşme notu<textarea name="note" rows="2" placeholder="Bu not görüşme geçmişine yazılır"><%= values.note %></textarea></label>
+    <% } %>
+    <div class="actions">
+      <a href="/leads/<%= lead.id %>">Vazgeç</a>
+      <button class="primary"><%= existing ? 'Güncelle' : 'Kesin kaydı tamamla' %></button>
+    </div>
+  </form>
+</div>
+<script>
+(function () {
+  var f = document.getElementById('enroll-form');
+  var today = '<%= today %>';
+  function money(v) {
+    var s = String(v || '').replace(/[^\d.,]/g, '');
+    if (!s) return 0;
+    if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.');
+    else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+    var n = Number(s); return isFinite(n) ? n : 0;
+  }
+  var fmt = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function tl(n) { return fmt.format(n) + ' ₺'; }
+  function fdate(s) { var p = s.split('-'); return p[2] + '.' + p[1] + '.' + p[0]; }
+  // Sunucudaki hesapla aynı: kuruş farkı son taksitte, ay sonu taşmaları ayın son gününe
+  function calc() {
+    var list = money(f.list_price.value), pct = Number(String(f.discount_percent.value || 0).replace(',', '.')) || 0;
+    var extra = money(f.extra_discount.value), down = money(f.down_payment.value);
+    var count = parseInt(f.installment_count.value, 10) || 0, first = f.first_due_date.value;
+    var disc = Math.round((Math.round(list * pct) / 100 + extra) * 100) / 100;
+    var net = Math.round((list - disc) * 100) / 100;
+    document.getElementById('s-list').textContent = tl(list);
+    document.getElementById('s-disc').textContent = tl(disc) + (pct ? ' (%' + pct + (extra ? ' + ek' : '') + ')' : '');
+    document.getElementById('s-net').textContent = tl(net);
+    var rows = [];
+    if (down > 0) rows.push(['Peşinat', fdate(today), down]);
+    var rest = Math.round(net * 100) - Math.round(down * 100);
+    if (count > 0 && rest > 0 && first) {
+      var base = Math.floor(rest / count), p = first.split('-').map(Number);
+      for (var i = 0; i < count; i++) {
+        var last = new Date(Date.UTC(p[0], p[1] - 1 + i + 1, 0)).getUTCDate();
+        var d = new Date(Date.UTC(p[0], p[1] - 1 + i, Math.min(p[2], last))).toISOString().slice(0, 10);
+        rows.push([i + 1 + '. taksit', fdate(d), (i === count - 1 ? rest - base * (count - 1) : base) / 100]);
+      }
+      document.getElementById('s-inst').textContent = count + ' × ' + tl(base / 100);
+    } else document.getElementById('s-inst').textContent = rest > 0 ? 'Taksit sayısı girin' : 'Peşin';
+    var tb = document.querySelector('#plan tbody'); tb.innerHTML = '';
+    rows.forEach(function (r) { var tr = document.createElement('tr');
+      r.forEach(function (c, j) { var td = document.createElement('td'); td.textContent = j === 2 ? tl(c) : c; tr.appendChild(td); }); tb.appendChild(tr); });
+  }
+  f.addEventListener('input', calc); calc();
+  // Program türü: TYT/YKS seçenekleri yalnızca YKS programında
+  var program = document.getElementById('program'), type = document.getElementById('enroll-type');
+  function sync() { var o = program.options[program.selectedIndex], yks = o && o.dataset.yks === '1';
+    Array.prototype.forEach.call(type.options, function (x) { if (x.dataset.yksOnly === '1') { x.hidden = !yks; x.disabled = !yks; if (!yks && x.selected) type.value = ''; } }); }
+  program.addEventListener('change', sync); sync();
+})();
+</script>
+<%- include('../partials/footer') %>

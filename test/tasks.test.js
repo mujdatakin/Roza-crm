@@ -81,11 +81,17 @@ test('müdür kayıtlı olmayan aday için görev atar; danışman tamamlayınca
   csrf = await csrfOf(ayse, '/tasks');
   // not zorunlu
   assert.strictEqual((await ayse.post(`/tasks/${t.id}/complete`).type('form').send({ _csrf: csrf, status: 'informed', note: '' })).status, 422);
-  await ayse.post(`/tasks/${t.id}/complete`).type('form').send({ _csrf: csrf, status: 'enrolled', note: 'Kayıt oldu' }).expect(302);
+  const toEnroll = await ayse.post(`/tasks/${t.id}/complete`).type('form').send({ _csrf: csrf, status: 'enrolled', note: 'Kayıt oldu\n(Görev: Burs sonucunu bildir)' });
+  assert.match(toEnroll.headers.location, /^\/leads\/\d+\/enroll$/);
+  assert.strictEqual((await db.query(`SELECT status FROM tasks WHERE id = $1`, [t.id])).rows[0].status, 'pending');
+  const ec = await csrfOf(ayse, toEnroll.headers.location);
+  await ayse.post(toEnroll.headers.location).type('form').send({ _csrf: ec, note: 'Kayıt oldu\n(Görev: Burs sonucunu bildir)', term: '2026-2027',
+    list_price: '45000', discount_percent: '50', down_payment: '4500', installment_count: '6', first_due_date: '2027-01-10', payment_method: 'card' }).expect(302);
   const { rows: [lead] } = await db.query(`SELECT id, full_name, assigned_user_id, branch_id, status FROM leads WHERE phone = '905411112233'`);
   assert.deepStrictEqual({ ...lead, id: undefined }, { id: undefined, full_name: 'Mert Ak', assigned_user_id: ids.ayse, branch_id: merkez, status: 'enrolled' });
   const show = await ayse.get(`/leads/${lead.id}`);
-  assert.match(show.text, /Kayıt oldu\n\(Görev: Burs sonucunu bildir\)/);
+  assert.match(show.text, /Kayıt oldu\n\(Görev: Burs sonucunu bildir\)\nKesin kayıt:/);
+  assert.match(show.text, /22\.500,00 ₺/); // %50 burslu net
   assert.strictEqual((await db.query(`SELECT status FROM tasks WHERE id = $1`, [t.id])).rows[0].status, 'done');
   // Kesin kayıt akışa düştü
   assert.strictEqual((await db.query(`SELECT count(*)::int AS n FROM posts WHERE lead_id = $1`, [lead.id])).rows[0].n, 1);

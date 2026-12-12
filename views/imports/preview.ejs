@@ -37,7 +37,7 @@
     </label>
     <label>Başlangıç durumu *
       <select name="status">
-        <% C.STATUSES.forEach(s => { %><option value="<%= s.key %>" <%= values.status === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %>
+        <% C.STATUSES.filter(s => s.key !== 'enrolled').forEach(s => { %><option value="<%= s.key %>" <%= values.status === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %>
       </select>
     </label>
     <label>Program (dosyada program sütunu yoksa veya eşleşmezse)

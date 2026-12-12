@@ -91,6 +91,7 @@ function createApp() {
   app.use(require('./routes/leads'));
   app.use(require('./routes/feed'));
   app.use(require('./routes/tasks'));
+  app.use(require('./routes/enrollments'));
   app.use('/admin', require('./routes/admin'));
   app.use('/imports', require('./routes/imports'));
 

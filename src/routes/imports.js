@@ -144,7 +144,7 @@ router.post('/:id', async (req, res, next) => {
     const values = {
       name: String(req.body.name || '').trim() || batch.name,
       source: C.isSource(req.body.source) ? req.body.source : null,
-      status: C.isStatus(req.body.status) ? req.body.status : null,
+      status: C.isStatus(req.body.status) && req.body.status !== 'enrolled' ? req.body.status : null, // kesin kayıt toplu yapılamaz
       program_id: Number(req.body.program_id) || null,
       dist: req.body.dist === 'equal' ? 'equal' : 'pool',
       target_branch: req.body.target_branch || '',

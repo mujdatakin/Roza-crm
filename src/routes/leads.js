@@ -6,6 +6,7 @@ const { requireLogin, forbid } = require('../auth');
 const A = require('../access');
 const { postEnrollment } = require('../feed');
 const T = require('../tasks');
+const E = require('../enrollment');
 const { isAdmin } = A;
 
 const router = express.Router();
@@ -341,6 +342,9 @@ router.post('/leads', async (req, res, next) => {
   try {
     const { errors, values, phone, nextCallAt } = validateLead(req.body);
     await checkProgramFields(u.organization_id, values, errors);
+    // Kesin kayıt için kayıt bilgileri gerekir: aday önce "Yeni Kayıt" olarak açılır, sonra kayıt formuna gidilir.
+    const wantsEnroll = values.status === 'enrolled';
+    if (wantsEnroll) values.status = 'new';
     // Şube: yönetici formdan seçer, diğerleri kendi şubesine kaydeder.
     let branchId = u.branch_id;
     const allBranches = isAdmin(u) ? await A.branches(u.organization_id) : [];
@@ -402,6 +406,11 @@ router.post('/leads', async (req, res, next) => {
     } finally {
       client.release();
     }
+    if (wantsEnroll) {
+      req.session.enrollStash = { leadId, note: '' };
+      req.session.flash = 'Aday kaydedildi. Kesin kayıt için kayıt bilgilerini girin.';
+      return res.redirect(`/leads/${leadId}/enroll`);
+    }
     req.session.flash = 'Aday kaydedildi.';
     res.redirect(`/leads/${leadId}`);
   } catch (e) {
@@ -446,6 +455,8 @@ async function renderLead(req, res, lead, extra = {}) {
   res.status(extra.statusCode || 200).render('leads/show', {
     title: lead.full_name,
     assignees: A.canDistribute(u) ? await A.assignableUsers(u, A.isAdmin(u) ? null : lead.branch_id) : [],
+    enrollment: await E.getEnrollment(lead.id),
+    E,
     branches: A.isAdmin(u) ? await A.branches(u.organization_id) : [],
     lead,
     interactions,
@@ -476,6 +487,10 @@ router.post('/leads/:id/interactions', async (req, res, next) => {
     const nextCallAt = parseLocalDateTime(values.next_call_at);
     if (nextCallAt === undefined) errors.next_call_at = 'Tarih geçersiz.';
     if (Object.keys(errors).length) return renderLead(req, res, lead, { errors, values, statusCode: 422 });
+    if (values.status === 'enrolled' && !(await E.getEnrollment(lead.id))) {
+      req.session.enrollStash = { leadId: lead.id, note: values.note };
+      return res.redirect(`/leads/${lead.id}/enroll`);
+    }
 
     const client = await db.pool.connect();
     try {
@@ -564,3 +579,4 @@ router.post('/leads/:id/edit', async (req, res, next) => {
 
 module.exports = router;
 module.exports.toLocalInput = toLocalInput;
+module.exports.loadLead = loadLead;
