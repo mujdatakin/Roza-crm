@@ -17,6 +17,29 @@ const SOURCES = [
   { key: 'other', label: 'Diğer' },
 ];
 
+const GRADES = [
+  ...Array.from({ length: 12 }, (_, i) => ({ key: String(i + 1), label: `${i + 1}. Sınıf` })),
+  { key: 'graduate', label: 'Mezun' },
+];
+
+const YKS_FIELDS = [
+  { key: 'say', label: 'Sayısal (SAY)' },
+  { key: 'ea', label: 'Eşit Ağırlık (EA)' },
+  { key: 'soz', label: 'Sözel (SÖZ)' },
+];
+
+// yksOnly: sadece YKS programında seçilebilir
+const ENROLL_TYPES = [
+  { key: 'tyt_only', label: 'Sadece TYT', yksOnly: true },
+  { key: 'yks_full', label: 'YKS Programı (TYT + AYT)', yksOnly: true },
+  { key: 'specific_lessons', label: 'Belirli Dersler' },
+  { key: 'private_lesson', label: 'Birebir Ders' },
+];
+const needsLessons = (k) => k === 'specific_lessons' || k === 'private_lesson';
+
+// Program adında "YKS" geçiyorsa YKS'ye özel alanlar açılır.
+const isYksProgram = (name) => /yks/i.test(name || '');
+
 const DEFAULT_PROGRAMS = ['YKS', 'LGS', 'Dil Kursu', 'Mesleki Eğitim'];
 
 const label = (list, key) => (list.find((x) => x.key === key) || { label: key }).label;
@@ -24,6 +47,14 @@ const label = (list, key) => (list.find((x) => x.key === key) || { label: key })
 module.exports = {
   STATUSES,
   SOURCES,
+  GRADES,
+  YKS_FIELDS,
+  ENROLL_TYPES,
+  needsLessons,
+  isYksProgram,
+  gradeLabel: (k) => label(GRADES, k),
+  yksFieldLabel: (k) => label(YKS_FIELDS, k),
+  enrollTypeLabel: (k) => label(ENROLL_TYPES, k),
   DEFAULT_PROGRAMS,
   statusLabel: (k) => label(STATUSES, k),
   sourceLabel: (k) => label(SOURCES, k),

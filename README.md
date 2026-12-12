@@ -1,4 +1,4 @@
-# Roza CRM — Faz 1 çekirdek (ilk sürüm)
+# Roza CRM — Faz 1 çekirdek (v0.2)
 
 Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Express + PostgreSQL, sunucu taraflı sayfalar (EJS).
 
@@ -7,7 +7,7 @@ Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Expres
 - Roller: **Yönetici** ve **Danışman**
 - Kullanıcı yönetimi: ekleme, şifre sıfırlama, pasife alma (silme yok; pasif kişinin açık oturumu hemen düşer)
 - Eğitim programı listesi yönetici tarafından düzenlenir (pasife alınan program eski kayıtlarda kalır)
-- Aday formu: ad soyad, telefon, e-posta, program, kaynak, durum, not, sonraki hatırlatma
+- Aday formu: öğrenci ad soyad, veli ad soyad, sınıf (1–12 / Mezun), YKS alanı (SAY/EA/SÖZ, sadece YKS), program türü (Sadece TYT / YKS Programı / Belirli Dersler / Birebir Ders + dersler), telefon, e-posta, program, kaynak, durum, not, sonraki hatırlatma
 - Mükerrer telefon koruması: yazarken anlık uyarı + kaydederken sunucu kontrolü + veritabanı kısıtı.
   `0532 111 22 33`, `+90 532 111 2233`, `5321112233` aynı numara sayılır.
 - Görüşme geçmişi: silinmeyen, en yenisi üstte zaman çizelgesi; yeni görüşme adayın durumunu günceller

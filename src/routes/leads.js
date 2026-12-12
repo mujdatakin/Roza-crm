@@ -26,7 +26,7 @@ async function getPrograms(orgId, includeId) {
     `SELECT id, name FROM programs WHERE organization_id = $1 AND (active OR id = $2) ORDER BY name`,
     [orgId, includeId || 0]
   );
-  return rows;
+  return rows.map((p) => ({ ...p, is_yks: C.isYksProgram(p.name) }));
 }
 
 async function getConsultants(orgId) {
@@ -91,7 +91,7 @@ router.get('/leads', async (req, res, next) => {
     if (q) {
       const digits = q.replace(/\D/g, '');
       params.push(`%${q}%`);
-      let cond = `l.full_name ILIKE $${params.length}`;
+      let cond = `(l.full_name ILIKE $${params.length} OR l.parent_name ILIKE $${params.length})`;
       if (digits.length >= 3) {
         params.push(`%${digits.replace(/^0/, '')}%`);
         cond += ` OR l.phone LIKE $${params.length}`;
@@ -101,6 +101,10 @@ router.get('/leads', async (req, res, next) => {
     if (req.query.status && C.isStatus(req.query.status)) {
       params.push(req.query.status);
       where.push(`l.status = $${params.length}`);
+    }
+    if (req.query.grade) {
+      params.push(String(req.query.grade));
+      where.push(`l.grade = $${params.length}`);
     }
     if (req.query.program) {
       params.push(Number(req.query.program) || 0);
@@ -150,6 +154,11 @@ function validateLead(body) {
   const errors = {};
   const values = {
     full_name: String(body.full_name || '').trim(),
+    parent_name: String(body.parent_name || '').trim(),
+    grade: body.grade || '',
+    yks_field: body.yks_field || '',
+    enroll_type: body.enroll_type || '',
+    lessons: String(body.lessons || '').trim(),
     phone: String(body.phone || '').trim(),
     email: String(body.email || '').trim(),
     program_id: body.program_id ? Number(body.program_id) : null,
@@ -163,6 +172,7 @@ function validateLead(body) {
   if (!values.phone) errors.phone = 'Telefon zorunludur.';
   else if (!phone) errors.phone = 'Geçerli bir telefon girin (ör. 0532 123 45 67).';
   if (values.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) errors.email = 'E-posta geçersiz.';
+  if (values.grade && !C.GRADES.some((g) => g.key === values.grade)) errors.grade = 'Sınıf geçersiz.';
   if (!C.isSource(values.source)) errors.source = 'Başvuru kaynağı seçin.';
   if (body.status !== undefined && !C.isStatus(values.status)) errors.status = 'Durum seçin.';
   const next = parseLocalDateTime(values.next_call_at);
@@ -170,17 +180,33 @@ function validateLead(body) {
   return { errors, values, phone, nextCallAt: next || null };
 }
 
-async function programBelongs(orgId, programId) {
-  if (!programId) return true;
-  const { rowCount } = await db.query('SELECT 1 FROM programs WHERE id = $1 AND organization_id = $2', [programId, orgId]);
-  return rowCount > 0;
+// Programın kuruma ait olduğunu ve programa bağlı alanların tutarlı olduğunu kontrol eder.
+// YKS dışı programlarda YKS alanı ve TYT/YKS kayıt türleri temizlenir/engellenir.
+const extraParams = (v) => [v.parent_name || null, v.grade || null, v.yks_field || null, v.enroll_type || null, v.lessons || null];
+
+async function checkProgramFields(orgId, values, errors) {
+  let program = null;
+  if (values.program_id) {
+    const { rows } = await db.query('SELECT id, name FROM programs WHERE id = $1 AND organization_id = $2', [values.program_id, orgId]);
+    program = rows[0];
+    if (!program) errors.program_id = 'Program geçersiz.';
+  }
+  const yks = program && C.isYksProgram(program.name);
+  if (!yks) values.yks_field = '';
+  if (values.yks_field && !C.YKS_FIELDS.some((f) => f.key === values.yks_field)) errors.yks_field = 'Alan geçersiz.';
+  if (values.enroll_type) {
+    const t = C.ENROLL_TYPES.find((e) => e.key === values.enroll_type);
+    if (!t) errors.enroll_type = 'Kayıt türü geçersiz.';
+    else if (t.yksOnly && !yks) errors.enroll_type = `"${t.label}" yalnızca YKS programında seçilebilir.`;
+  }
+  if (!C.needsLessons(values.enroll_type)) values.lessons = '';
 }
 
 router.post('/leads', async (req, res, next) => {
   const u = req.user;
   try {
     const { errors, values, phone, nextCallAt } = validateLead(req.body);
-    if (!(await programBelongs(u.organization_id, values.program_id))) errors.program_id = 'Program geçersiz.';
+    await checkProgramFields(u.organization_id, values, errors);
     let duplicate = null;
     if (phone && !errors.phone) {
       const dup = await findDuplicate(u.organization_id, phone);
@@ -202,10 +228,11 @@ router.post('/leads', async (req, res, next) => {
       await client.query('BEGIN');
       const { rows } = await client.query(
         `INSERT INTO leads (organization_id, full_name, phone, email, program_id, source, status,
-                            assigned_user_id, created_by_user_id, next_call_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9) RETURNING id`,
+                            assigned_user_id, created_by_user_id, next_call_at,
+                            parent_name, grade, yks_field, enroll_type, lessons)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
         [u.organization_id, values.full_name, phone, values.email || null, values.program_id, values.source,
-          values.status, u.id, nextCallAt]
+          values.status, u.id, nextCallAt, ...extraParams(values)]
       );
       leadId = rows[0].id;
       await client.query(
@@ -332,7 +359,10 @@ router.get('/leads/:id/edit', async (req, res, next) => {
     res.render('leads/edit', {
       title: 'Adayı Düzenle',
       lead,
-      values: { ...lead, phone: res.locals.formatPhone(lead.phone), email: lead.email || '' },
+      values: {
+        ...lead, phone: res.locals.formatPhone(lead.phone), email: lead.email || '', parent_name: lead.parent_name || '',
+        grade: lead.grade || '', yks_field: lead.yks_field || '', enroll_type: lead.enroll_type || '', lessons: lead.lessons || '',
+      },
       errors: {},
       programs: await getPrograms(req.user.organization_id, lead.program_id),
       consultants: isAdmin(req.user) ? await getConsultants(req.user.organization_id) : [],
@@ -349,7 +379,7 @@ router.post('/leads/:id/edit', async (req, res, next) => {
     const lead = await loadLead(req, res);
     if (!lead) return;
     const { errors, values, phone } = validateLead({ ...req.body, status: undefined, next_call_at: '' });
-    if (!(await programBelongs(u.organization_id, values.program_id))) errors.program_id = 'Program geçersiz.';
+    await checkProgramFields(u.organization_id, values, errors);
     let assignedTo = lead.assigned_user_id;
     if (isAdmin(u) && req.body.assigned_user_id) {
       const { rows } = await db.query(
@@ -376,9 +406,10 @@ router.post('/leads/:id/edit', async (req, res, next) => {
       });
     }
     await db.query(
-      `UPDATE leads SET full_name=$1, phone=$2, email=$3, program_id=$4, source=$5, assigned_user_id=$6, updated_at=now()
+      `UPDATE leads SET full_name=$1, phone=$2, email=$3, program_id=$4, source=$5, assigned_user_id=$6,
+              parent_name=$8, grade=$9, yks_field=$10, enroll_type=$11, lessons=$12, updated_at=now()
         WHERE id=$7`,
-      [values.full_name, phone, values.email || null, values.program_id, values.source, assignedTo, lead.id]
+      [values.full_name, phone, values.email || null, values.program_id, values.source, assignedTo, lead.id, ...extraParams(values)]
     );
     req.session.flash = 'Aday bilgileri güncellendi.';
     res.redirect(`/leads/${lead.id}`);

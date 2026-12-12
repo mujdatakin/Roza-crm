@@ -6,9 +6,12 @@
       <span class="badge s-<%= lead.status %>"><%= C.statusLabel(lead.status) %></span>
     </div>
     <dl class="info">
+      <dt>Veli</dt><dd><%= lead.parent_name || '—' %></dd>
+      <dt>Sınıf</dt><dd><%= lead.grade ? C.gradeLabel(lead.grade) : '—' %></dd>
       <dt>Telefon</dt><dd><a href="tel:+<%= lead.phone %>"><%= formatPhone(lead.phone) %></a></dd>
       <dt>E-posta</dt><dd><%= lead.email || '—' %></dd>
-      <dt>Program</dt><dd><%= lead.program_name || '—' %></dd>
+      <dt>Program</dt><dd><%= lead.program_name || '—' %><%= lead.yks_field ? ' · ' + C.yksFieldLabel(lead.yks_field) : '' %></dd>
+      <dt>Program türü</dt><dd><%= lead.enroll_type ? C.enrollTypeLabel(lead.enroll_type) : '—' %><%= lead.lessons ? ' (' + lead.lessons + ')' : '' %></dd>
       <dt>Kaynak</dt><dd><%= C.sourceLabel(lead.source) %></dd>
       <dt>Danışman</dt><dd><%= lead.consultant_name %><%= lead.consultant_status === 'passive' ? ' (pasif)' : '' %></dd>
       <dt>Sonraki arama</dt><dd><%= lead.next_call_at ? fmtDate(lead.next_call_at) : '—' %></dd>

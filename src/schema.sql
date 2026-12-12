@@ -73,3 +73,10 @@ CREATE TABLE IF NOT EXISTS session (
   expire TIMESTAMP(6) NOT NULL
 );
 CREATE INDEX IF NOT EXISTS session_expire_idx ON session (expire);
+
+-- v0.2: öğrenci / veli bilgileri
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS parent_name  TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS grade        TEXT;  -- '1'..'12' veya 'graduate'
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS yks_field    TEXT;  -- 'say' | 'ea' | 'soz' (sadece YKS)
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS enroll_type  TEXT;  -- 'tyt_only' | 'yks_full' | 'specific_lessons' | 'private_lesson'
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS lessons      TEXT;  -- belirli ders / birebir için ders adları

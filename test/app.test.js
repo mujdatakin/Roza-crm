@@ -210,3 +210,37 @@ test('düzenlemede telefon başka adayınkiyle çakışamaz; yönetici danışma
   const after = await db.query('SELECT assigned_user_id, source FROM leads WHERE id = $1', [rows[0].id]);
   assert.deepStrictEqual(after.rows[0], { assigned_user_id: m[0].id, source: 'referral' });
 });
+
+test('öğrenci/veli bilgileri: YKS alanı ve program türü kaydedilir', async () => {
+  const a = await agentFor('ayse@a.test', 'sifre1234');
+  const { rows: p } = await db.query(`SELECT id, name FROM programs WHERE organization_id = $1 AND name IN ('YKS','LGS')`, [orgA]);
+  const yks = p.find((x) => x.name === 'YKS').id;
+  const lgs = p.find((x) => x.name === 'LGS').id;
+
+  const r = await createLead(a, {
+    full_name: 'Deniz Ak', parent_name: 'Hülya Ak', phone: '05350001122', grade: 'graduate',
+    program_id: yks, yks_field: 'say', enroll_type: 'tyt_only', lessons: 'boşaltılmalı',
+  });
+  assert.strictEqual(r.status, 302);
+  const page = await a.get(r.headers.location);
+  for (const t of ['Hülya Ak', 'Mezun', 'Sayısal (SAY)', 'Sadece TYT']) assert.match(page.text, new RegExp(t.replace(/[()]/g, '\\$&')));
+  const { rows } = await db.query(`SELECT parent_name, grade, yks_field, enroll_type, lessons FROM leads WHERE phone = '905350001122'`);
+  assert.deepStrictEqual(rows[0], { parent_name: 'Hülya Ak', grade: 'graduate', yks_field: 'say', enroll_type: 'tyt_only', lessons: null });
+
+  // YKS dışı programda "Sadece TYT" seçilemez
+  const bad = await createLead(a, { full_name: 'Ece', phone: '05350001133', program_id: lgs, enroll_type: 'tyt_only' });
+  assert.strictEqual(bad.status, 422);
+  assert.match(bad.text, /yalnızca YKS programında/);
+
+  // LGS + birebir: YKS alanı yok sayılır, dersler saklanır
+  const ok = await createLead(a, { full_name: 'Efe', phone: '05350001144', grade: '8', program_id: lgs, yks_field: 'ea', enroll_type: 'private_lesson', lessons: 'Matematik' });
+  assert.strictEqual(ok.status, 302);
+  const { rows: r2 } = await db.query(`SELECT yks_field, lessons, grade FROM leads WHERE phone = '905350001144'`);
+  assert.deepStrictEqual(r2[0], { yks_field: null, lessons: 'Matematik', grade: '8' });
+
+  // Listede sınıf filtresi ve veli adıyla arama
+  const list = await a.get('/leads?grade=graduate');
+  assert.match(list.text, /Deniz Ak/);
+  assert.doesNotMatch(list.text, /Efe</);
+  assert.match((await a.get('/leads?q=Hülya')).text, /Deniz Ak/);
+});
