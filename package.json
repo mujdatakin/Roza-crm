@@ -17,7 +17,9 @@
     "ejs": "^7.0.2",
     "express": "^5.3.0",
     "express-session": "^1.19.0",
-    "pg": "^8.23.1"
+    "multer": "^2.5.0",
+    "pg": "^8.23.1",
+    "read-excel-file": "^9.3.26"
   },
   "devDependencies": {
     "supertest": "^7.3.2"

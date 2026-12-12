@@ -18,14 +18,38 @@
       <option value="">Tüm programlar</option>
       <% programs.forEach(p => { %><option value="<%= p.id %>" <%= String(filters.program) === String(p.id) ? 'selected' : '' %>><%= p.name %></option><% }) %>
     </select>
+    <select name="source">
+      <option value="">Tüm kaynaklar</option>
+      <% C.SOURCES.forEach(s => { %><option value="<%= s.key %>" <%= filters.source === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %>
+    </select>
     <% if (user.role === 'admin') { %>
+    <select name="batch">
+      <option value="">Tüm listeler</option>
+      <% batches.forEach(b => { %><option value="<%= b.id %>" <%= String(filters.batch) === String(b.id) ? 'selected' : '' %>><%= b.name %></option><% }) %>
+    </select>
     <select name="consultant">
       <option value="">Tüm danışmanlar</option>
       <% consultants.forEach(c => { %><option value="<%= c.id %>" <%= String(filters.consultant) === String(c.id) ? 'selected' : '' %>><%= c.full_name %></option><% }) %>
     </select>
     <% } %>
+    <label class="check"><input type="checkbox" name="never_called" value="1" <%= filters.never_called === '1' ? 'checked' : '' %>> Hiç görüşülmemiş</label>
     <button>Ara</button>
   </form>
+  <p class="muted small"><strong><%= total %></strong> aday</p>
+  <% if (user.role === 'admin' && total) { %>
+  <details class="bulk">
+    <summary>Bu filtredeki <%= total %> adayı danışmanlara dağıt</summary>
+    <form method="post" action="/leads/redistribute">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <% ['q','status','source','grade','program','batch','never_called','consultant'].forEach(k => { if (filters[k]) { %><input type="hidden" name="<%= k %>" value="<%= filters[k] %>"><% } }) %>
+      <p class="muted small">Seçilen kişilere sırayla eşit dağıtılır. Danışmanı değişen her adayın geçmişine not düşülür.</p>
+      <div class="checks">
+        <% consultants.forEach(c => { %><label class="check"><input type="checkbox" name="user_ids" value="<%= c.id %>"> <%= c.full_name %><%= c.role === 'admin' ? ' (Yönetici)' : '' %></label><% }) %>
+      </div>
+      <button class="primary" onclick="return confirm('<%= total %> aday seçilen kişilere dağıtılacak. Emin misiniz?')">Dağıt</button>
+    </form>
+  </details>
+  <% } %>
   <% if (!leads.length) { %>
     <p class="muted">Kayıt bulunamadı.</p>
   <% } else { %>
@@ -46,6 +70,13 @@
       <% }) %>
     </tbody>
   </table>
+  <% if (pages > 1) { %>
+  <div class="pager">
+    <% if (page > 1) { %><a class="button" href="/leads?<%= qs({ page: page - 1 }) %>">‹ Önceki</a><% } %>
+    <span class="muted">Sayfa <%= page %> / <%= pages %></span>
+    <% if (page < pages) { %><a class="button" href="/leads?<%= qs({ page: page + 1 }) %>">Sonraki ›</a><% } %>
+  </div>
+  <% } %>
   <% } %>
 </div>
 <%- include('../partials/footer') %>

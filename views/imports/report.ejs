@@ -1,0 +1,37 @@
+<%- include('../partials/header') %>
+<% const r = batch.report || {}; %>
+<div class="card">
+  <div class="head">
+    <h1><%= batch.name %></h1>
+    <a class="button primary" href="/leads?batch=<%= batch.id %>">Bu listedeki adayları gör</a>
+  </div>
+  <p class="muted small"><%= batch.file_name %> · <%= fmtDate(batch.processed_at) %> · <%= batch.creator_name %> · Kaynak: <%= C.sourceLabel(r.source) %></p>
+  <div class="stats">
+    <div><strong><%= batch.total_count %></strong><span>Satır</span></div>
+    <div class="ok"><strong><%= batch.created_count %></strong><span>Yeni aday</span></div>
+    <div class="warn"><strong><%= batch.duplicate_count %></strong><span>Mükerrer (eklenmedi)</span></div>
+    <div class="bad"><strong><%= batch.invalid_count %></strong><span>Hatalı (eklenmedi)</span></div>
+  </div>
+  <h2>Dağıtım</h2>
+  <table class="list"><tbody>
+    <% (r.perUser || []).forEach(p => { %><tr><td><%= p.name %></td><td><strong><%= p.count %></strong> aday</td></tr><% }) %>
+  </tbody></table>
+</div>
+<% if ((r.invalid || []).length) { %>
+<div class="card">
+  <h2>Hatalı satırlar (<%= r.invalid.length %>)</h2>
+  <p class="muted small">Bu satırlar eklenmedi. Dosyada düzeltip sadece bu satırları yeniden yükleyebilirsiniz.</p>
+  <div class="scroll"><table class="list"><thead><tr><th>Satır</th><th>Ad</th><th>Telefon</th><th>Sorun</th></tr></thead><tbody>
+    <% r.invalid.forEach(x => { %><tr><td><%= x.row %></td><td><%= x.name %></td><td><%= x.phone %></td><td><%= x.reason %></td></tr><% }) %>
+  </tbody></table></div>
+</div>
+<% } %>
+<% if ((r.duplicates || []).length) { %>
+<div class="card">
+  <h2>Mükerrer satırlar (<%= r.duplicates.length %>)</h2>
+  <div class="scroll"><table class="list"><thead><tr><th>Satır</th><th>Ad</th><th>Telefon</th><th>Durum</th></tr></thead><tbody>
+    <% r.duplicates.forEach(x => { %><tr><td><%= x.row %></td><td><% if (x.lead_id) { %><a href="/leads/<%= x.lead_id %>"><%= x.name %></a><% } else { %><%= x.name %><% } %></td><td><%= formatPhone(x.phone) %></td><td><%= x.reason %></td></tr><% }) %>
+  </tbody></table></div>
+</div>
+<% } %>
+<%- include('../partials/footer') %>

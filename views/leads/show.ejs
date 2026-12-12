@@ -16,6 +16,8 @@
       <dt>Danışman</dt><dd><%= lead.consultant_name %><%= lead.consultant_status === 'passive' ? ' (pasif)' : '' %></dd>
       <dt>Sonraki arama</dt><dd><%= lead.next_call_at ? fmtDate(lead.next_call_at) : '—' %></dd>
       <dt>Kayıt</dt><dd><%= fmtDate(lead.created_at) %> · <%= lead.creator_name %></dd>
+      <% if (lead.batch_name) { %><dt>Liste</dt><dd><%= lead.batch_name %></dd><% } %>
+      <% if (lead.extra) { Object.entries(lead.extra).forEach(([k, v]) => { %><dt><%= k %></dt><dd><%= v %></dd><% }) } %>
     </dl>
     <a class="button" href="/leads/<%= lead.id %>/edit">Bilgileri düzenle</a>
   </section>
@@ -43,10 +45,10 @@
   <h2>Görüşme Geçmişi <span class="muted small">(<%= interactions.length %>)</span></h2>
   <ol class="timeline">
     <% interactions.forEach(i => { %>
-      <li>
+      <li class="<%= i.kind === 'system' ? 'system' : '' %>">
         <div class="meta">
           <strong><%= fmtDate(i.occurred_at) %></strong> · <%= i.user_name %>
-          <span class="badge s-<%= i.status %>"><%= C.statusLabel(i.status) %></span>
+          <% if (i.kind !== 'system') { %><span class="badge s-<%= i.status %>"><%= C.statusLabel(i.status) %></span><% } %>
         </div>
         <% if (i.note) { %><p class="note"><%= i.note %></p><% } %>
         <% if (i.next_call_at) { %><div class="muted small">Hatırlatma: <%= fmtDate(i.next_call_at) %></div><% } %>

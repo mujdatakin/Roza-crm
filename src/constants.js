@@ -14,6 +14,8 @@ const SOURCES = [
   { key: 'phone', label: 'Telefonla Aradı' },
   { key: 'instagram_web', label: 'Instagram / Web Formu' },
   { key: 'referral', label: 'Referans' },
+  { key: 'scholarship_exam', label: 'Bursluluk Sınavı' },
+  { key: 'fair', label: 'Fuar / Etkinlik' },
   { key: 'other', label: 'Diğer' },
 ];
 

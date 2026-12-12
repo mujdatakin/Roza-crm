@@ -80,3 +80,28 @@ ALTER TABLE leads ADD COLUMN IF NOT EXISTS grade        TEXT;  -- '1'..'12' veya
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS yks_field    TEXT;  -- 'say' | 'ea' | 'soz' (sadece YKS)
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS enroll_type  TEXT;  -- 'tyt_only' | 'yks_full' | 'specific_lessons' | 'private_lesson'
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS lessons      TEXT;  -- belirli ders / birebir için ders adları
+
+-- v0.3: toplu içe aktarma (bursluluk sınavı listeleri vb.)
+CREATE TABLE IF NOT EXISTS import_batches (
+  id               SERIAL PRIMARY KEY,
+  organization_id  INTEGER NOT NULL REFERENCES organizations(id),
+  name             TEXT NOT NULL,
+  file_name        TEXT,
+  status           TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'done')),
+  headers          JSONB,
+  rows             JSONB,           -- taslak aşamasında ham satırlar; işlendikten sonra silinir
+  report           JSONB,           -- hatalı/mükerrer satırlar, dağıtım özeti
+  total_count      INTEGER,
+  created_count    INTEGER,
+  duplicate_count  INTEGER,
+  invalid_count    INTEGER,
+  created_by       INTEGER NOT NULL REFERENCES users(id),
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  processed_at     TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS import_batches_org_idx ON import_batches (organization_id, created_at DESC);
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS import_batch_id INTEGER REFERENCES import_batches(id);
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS extra JSONB;   -- dosyadaki eşleşmeyen sütunlar (okul, puan, ...)
+CREATE INDEX IF NOT EXISTS leads_batch_idx ON leads (import_batch_id);
+-- 'note' = danışman görüşmesi, 'system' = otomatik kayıt (içe aktarma, danışman ataması)
+ALTER TABLE interactions ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'note';

@@ -1,0 +1,79 @@
+<%- include('../partials/header') %>
+<form method="post" action="/admin/imports/<%= batch.id %>">
+<input type="hidden" name="_csrf" value="<%= csrf %>">
+<div class="card">
+  <div class="head">
+    <h1><%= batch.name %></h1>
+    <span class="muted"><%= batch.file_name %> · <strong><%= batch.total_count %></strong> satır</span>
+  </div>
+  <% if (error) { %><div class="alert"><%= error %></div><% } %>
+  <h2>1. Sütunları eşleştirin</h2>
+  <p class="muted small">Eşleştirilmeyen sütunlar (okul, puan, sıralama vb.) kaybolmaz; adayın sayfasında "Ek bilgiler" olarak görünür.</p>
+  <div class="scroll">
+  <table class="list preview">
+    <thead>
+      <tr><% batch.headers.forEach((h, i) => { %><th><%= h %>
+        <select name="map_<%= i %>">
+          <option value="">— Ek bilgi —</option>
+          <% targets.forEach(t => { %><option value="<%= t.key %>" <%= mapping[i] === t.key ? 'selected' : '' %>><%= t.label %></option><% }) %>
+        </select></th><% }) %></tr>
+    </thead>
+    <tbody>
+      <% sample.forEach(r => { %><tr><% r.forEach(c => { %><td><%= c %></td><% }) %></tr><% }) %>
+    </tbody>
+  </table>
+  </div>
+  <p class="muted small">İlk <%= sample.length %> satır gösteriliyor.</p>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h2>2. Kayıt bilgileri</h2>
+    <label>Liste adı<input name="name" value="<%= values.name || batch.name %>"></label>
+    <label>Başvuru kaynağı *
+      <select name="source">
+        <% C.SOURCES.forEach(s => { %><option value="<%= s.key %>" <%= values.source === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %>
+      </select>
+    </label>
+    <label>Başlangıç durumu *
+      <select name="status">
+        <% C.STATUSES.forEach(s => { %><option value="<%= s.key %>" <%= values.status === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %>
+      </select>
+    </label>
+    <label>Program (dosyada program sütunu yoksa veya eşleşmezse)
+      <select name="program_id">
+        <option value="">— Yok —</option>
+        <% programs.filter(p => p.active).forEach(p => { %><option value="<%= p.id %>" <%= String(values.program_id) === String(p.id) ? 'selected' : '' %>><%= p.name %></option><% }) %>
+      </select>
+    </label>
+  </div>
+  <div class="card">
+    <h2>3. Danışmanlara dağıtın</h2>
+    <p class="muted small">Yeni adaylar seçilen kişilere sırayla, eşit sayıda dağıtılır. Sistemde zaten kayıtlı numaralar eklenmez; mevcut danışmanında kalır ve geçmişine bu listede yer aldığı not edilir.</p>
+    <div class="checks">
+      <label class="check"><input type="checkbox" id="all-users"> <em>Tümünü seç</em></label>
+      <% users.forEach(us => { %>
+        <label class="check"><input type="checkbox" name="user_ids" value="<%= us.id %>" <%= values.user_ids.includes(us.id) ? 'checked' : '' %>>
+          <%= us.full_name %> <span class="muted small"><%= us.role === 'admin' ? '(Yönetici) ' : '' %>· şu an <%= us.lead_count %> aday</span></label>
+      <% }) %>
+    </div>
+    <p id="per-user" class="muted small"></p>
+    <button class="primary" onclick="this.disabled=true;this.textContent='Yükleniyor…';this.form.submit()">Adayları yükle ve dağıt</button>
+  </div>
+</div>
+</form>
+<form method="post" action="/admin/imports/<%= batch.id %>/delete" class="card narrow">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <button class="danger">Bu taslağı iptal et</button>
+</form>
+<script>
+(function () {
+  var boxes = document.querySelectorAll('input[name=user_ids]'), all = document.getElementById('all-users'), out = document.getElementById('per-user');
+  var total = <%= batch.total_count %>;
+  function upd() { var n = Array.prototype.filter.call(boxes, function (b) { return b.checked; }).length;
+    out.textContent = n ? 'Kişi başı yaklaşık ' + Math.ceil(total / n) + ' aday (mükerrer ve hatalı satırlar hariç daha az olur).' : ''; }
+  all.addEventListener('change', function () { boxes.forEach(function (b) { b.checked = all.checked; }); upd(); });
+  boxes.forEach(function (b) { b.addEventListener('change', upd); }); upd();
+})();
+</script>
+<%- include('../partials/footer') %>

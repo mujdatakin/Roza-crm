@@ -15,6 +15,7 @@
     <a href="/leads/new" class="<%= path === '/leads/new' ? 'active' : '' %>">+ Yeni Aday</a>
     <% if (user.role === 'admin') { %>
       <a href="/admin/users" class="<%= path.startsWith('/admin/users') ? 'active' : '' %>">Kullanıcılar</a>
+      <a href="/admin/imports" class="<%= path.startsWith('/admin/imports') ? 'active' : '' %>">Toplu Yükleme</a>
       <a href="/admin/programs" class="<%= path.startsWith('/admin/programs') ? 'active' : '' %>">Programlar</a>
     <% } %>
   </nav>

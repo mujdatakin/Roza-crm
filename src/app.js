@@ -59,7 +59,7 @@ function createApp() {
     if (!req.session.csrf) req.session.csrf = crypto.randomBytes(24).toString('hex');
     res.locals.csrf = req.session.csrf;
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-      const token = req.body._csrf || req.get('x-csrf-token');
+      const token = (req.body && req.body._csrf) || req.query._csrf || req.get('x-csrf-token');
       if (token !== req.session.csrf) return res.status(403).send('Geçersiz form anahtarı. Sayfayı yenileyip tekrar deneyin.');
     }
     next();
@@ -79,6 +79,7 @@ function createApp() {
   app.use(require('./routes/auth'));
   app.use(require('./routes/leads'));
   app.use('/admin', require('./routes/admin'));
+  app.use('/admin/imports', require('./routes/imports'));
 
   app.get('/', (req, res) => res.redirect(req.user ? '/leads' : '/login'));
 

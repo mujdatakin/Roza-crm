@@ -33,6 +33,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .muted{color:#6b7785}.small{font-size:13px}
 .filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .filters input,.filters select{width:auto;flex:1 1 160px;margin:0}
+.filters label.check{flex:0 0 auto;margin:0 6px}
 table.list{width:100%;border-collapse:collapse}
 table.list th,table.list td{text-align:left;padding:8px;border-bottom:1px solid #e4e7eb;vertical-align:top}
 table.list tbody tr{cursor:pointer}table.list tbody tr:hover{background:#f8fafc}
@@ -66,3 +67,20 @@ form.add{display:flex;width:100%}form.add input{flex:1;width:auto}
   .ops{white-space:normal;flex-direction:column;align-items:stretch}
   form.inline{display:flex}form.inline input{flex:1;width:auto}
 }
+.scroll{overflow-x:auto}
+table.preview th{min-width:150px;vertical-align:bottom}
+table.preview select{margin-top:6px;font-size:13px;padding:6px}
+table.preview tbody tr{cursor:default}
+.checks{display:flex;flex-direction:column;gap:2px;margin:8px 0}
+label.check{display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0}
+label.check input{width:auto;margin:0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+.stats div{background:#f8fafc;border-radius:8px;padding:12px;text-align:center}
+.stats strong{display:block;font-size:26px}.stats span{font-size:13px;color:#6b7785}
+.stats .ok strong{color:#05603a}.stats .warn strong{color:#b54708}.stats .bad strong{color:#b42318}
+.timeline li.system::before{background:#98a2b3}
+.timeline li.system .note{color:#6b7785;font-style:italic}
+.pager{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:12px}
+details.bulk{margin:8px 0 14px;padding:10px 12px;background:#f8fafc;border-radius:8px}
+details.bulk summary{cursor:pointer;font-weight:600}
+@media (max-width:760px){.stats{grid-template-columns:1fr 1fr}}

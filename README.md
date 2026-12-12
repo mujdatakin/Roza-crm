@@ -1,4 +1,4 @@
-# Roza CRM — Faz 1 çekirdek (v0.2)
+# Roza CRM — Faz 1 çekirdek (v0.3)
 
 Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Express + PostgreSQL, sunucu taraflı sayfalar (EJS).
 
@@ -12,12 +12,17 @@ Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Expres
   `0532 111 22 33`, `+90 532 111 2233`, `5321112233` aynı numara sayılır.
 - Görüşme geçmişi: silinmeyen, en yenisi üstte zaman çizelgesi; yeni görüşme adayın durumunu günceller
 - Danışman sadece kendi adaylarını görür/düzenler; mükerrer uyarısı tüm kurumu tarar
-- Basit liste filtresi (ad/telefon, durum, program, danışman)
+- Toplu yükleme (Yönetici > Toplu Yükleme): Excel (.xlsx) veya CSV (UTF-8 ya da Türkçe Windows-1254) dosyası,
+  sütun eşleştirme önizlemesi, hatalı/mükerrer satır raporu, seçilen danışmanlara sırayla eşit dağıtım.
+  Eşleşmeyen sütunlar (okul, puan, burs oranı...) adayda "ek bilgi" olarak saklanır. 5.000 satır 1 saniyenin altında işlenir.
+- Sistemde zaten kayıtlı numaralar yüklemede eklenmez; mevcut danışmanında kalır, geçmişine not düşülür.
+- Toplu yeniden dağıtım: aday listesinde filtrelenen tüm adaylar seçilen kişilere eşit dağıtılabilir
+- Liste filtresi (öğrenci/veli adı, telefon, durum, sınıf, program, kaynak, yükleme listesi, danışman, hiç görüşülmemiş), sayfalama
 - Mobil uyumlu arayüz
 - Çok kurumlu yapı: her tablo `organization_id` taşır; kurumlar birbirinin verisini görmez
 
 ## Henüz yok (sonraki adımlar)
-Görev atama ekranı (Bugün / Geciken / Yaklaşan), gelişmiş arama (tarih aralığı), yönetici dashboard'u, SMS, Excel içe aktarma.
+Görev atama ekranı (Bugün / Geciken / Yaklaşan), gelişmiş arama (tarih aralığı), yönetici dashboard'u, SMS.
 
 ## Kurulum
 ```bash
