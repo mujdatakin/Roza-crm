@@ -1,0 +1,24 @@
+# Render.com ile internet üzerinden deneme adresi (Blueprint). Sadece demo verisi içindir.
+# Canlı kullanımda sunucu Türkiye'de olmalı (KVKK kararı).
+services:
+  - type: web
+    name: roza-crm-demo
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node scripts/demo.js && node server.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: REQUIRE_ADMIN_2FA
+        value: "0"
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: roza-crm-demo-db
+          property: connectionString
+databases:
+  - name: roza-crm-demo-db
+    plan: free
+    postgresMajorVersion: "16"
