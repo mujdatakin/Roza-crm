@@ -177,3 +177,31 @@ fieldset.kvkk { border: 1px solid #ddd; border-radius: 6px; padding: 8px 12px; m
 fieldset.kvkk .row { align-items: end; }
 .kvkk-note { margin: -4px 0 8px; }
 .notify-owner { margin-top: 6px; }
+
+/* v0.12: yönetici paneli */
+.dash h2 { font-size: 1.05rem; margin: 22px 0 10px; }
+.dash-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 8px 0 4px; }
+.dash-filters input[type=date], .dash-filters select { width: auto; }
+.dash-filters .inline-label { display: flex; align-items: center; gap: 6px; font-weight: normal; margin: 0; }
+.seg { display: inline-flex; border: 1px solid #d0d5dd; border-radius: 8px; overflow: hidden; }
+.seg a { padding: 6px 12px; text-decoration: none; color: inherit; border-right: 1px solid #d0d5dd; font-size: .9em; }
+.seg a:last-child { border-right: 0; }
+.seg a.on { background: #1e293b; color: #fff; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.tiles.three { grid-template-columns: repeat(3, 1fr); }
+.tile { border: 1px solid #e4e7ec; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; background: #fff; }
+.tile .lbl { font-size: .85em; color: #555; }
+.tile strong { font-size: 1.6rem; line-height: 1.2; }
+.tile strong.g { margin-top: 6px; }
+.tile .sub { font-size: .8em; color: #667085; }
+.tile.bad strong { color: #b42318; }
+.perf .num { text-align: right; font-variant-numeric: tabular-nums; }
+.perf td.red { color: #b42318; font-weight: 600; }
+.bars { display: flex; flex-direction: column; gap: 8px; max-width: 760px; }
+.bar-row { display: grid; grid-template-columns: 160px 1fr 120px; align-items: center; gap: 10px; }
+.bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { height: 14px; }
+.bar { display: block; height: 100%; min-width: 2px; background: #2563eb; border-radius: 0 4px 4px 0; }
+.bar-row:hover .bar { background: #1d4ed8; }
+.bar-val { font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .tiles.three { grid-template-columns: 1fr; } .bar-row { grid-template-columns: 100px 1fr 90px; } }

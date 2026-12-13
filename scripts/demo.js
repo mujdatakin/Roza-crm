@@ -30,6 +30,8 @@ async function demo() {
     ['mudur@roza.test', 'Selin Yılmaz', 'manager', ['Çukurçeşme', 'Beşyüzevler']],
     ['deniz@roza.test', 'Deniz Kaya', 'consultant', ['Çukurçeşme']],
     ['ebru@roza.test', 'Ebru Demir', 'consultant', ['Çukurçeşme', 'Beşyüzevler']],
+    ['can@roza.test', 'Can Öztürk', 'consultant', ['Sultangazi']],
+    ['elif@roza.test', 'Elif Aksoy', 'consultant', ['Bandırma Çözüm Kurs']],
     ['bal@roza.test', 'Murat Çelik', 'manager', ['Bandırma Çözüm Kurs', 'Paşakonak Çözüm Kurs', 'Gönen Doğa Koleji', 'Bandırma Doğa Koleji']],
   ];
   const uid = {};
@@ -55,6 +57,48 @@ async function demo() {
       `INSERT INTO leads (organization_id, full_name, phone, source, status, assigned_user_id, created_by_user_id, branch_id)
        VALUES ($1,$2,$3,'phone',$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
       [orgId, name, '90' + phone.slice(1), status, owner ? uid[owner] : null, uid['mudur@roza.test'], br[b]]);
+  }
+  await history(orgId, uid, br);
+}
+
+// Panelin boş görünmemesi için son 45 güne yayılmış örnek adaylar, görüşmeler ve kesin kayıtlar (sabit tohumlu)
+async function history(orgId, uid, br) {
+  const { rows: [{ n }] } = await db.query(`SELECT count(*)::int AS n FROM leads WHERE organization_id = $1 AND full_name LIKE 'Örnek Aday %'`, [orgId]);
+  if (n) return;
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const progs = (await db.query('SELECT id, name FROM programs WHERE organization_id = $1', [orgId])).rows;
+  const weights = { YKS: 6, LGS: 4, 'Dil Kursu': 2, 'Mesleki Eğitim': 1 };
+  const progPool = progs.flatMap((p) => Array(weights[p.name] || 1).fill(p.id));
+  const owners = [['deniz@roza.test', 'Çukurçeşme'], ['ebru@roza.test', 'Beşyüzevler'], ['ebru@roza.test', 'Çukurçeşme'], ['can@roza.test', 'Sultangazi'], ['elif@roza.test', 'Bandırma Çözüm Kurs']];
+  const notes = ['Bilgi verildi, düşünecek', 'Veli ile görüşüldü', 'Fiyat soruldu', 'Randevu verildi', 'Tekrar aranacak'];
+  for (let i = 1; i <= 120; i++) {
+    const [email, b] = pick(owners);
+    const daysAgo = Math.floor(rnd() * 45);
+    const created = new Date(Date.now() - daysAgo * 86400000 - Math.floor(rnd() * 8) * 3600000);
+    const r = rnd();
+    const status = r < 0.18 ? 'enrolled' : r < 0.35 ? 'negative' : pick(['informed', 'call_again', 'appointment', 'new']);
+    const { rows: [l] } = await db.query(
+      `INSERT INTO leads (organization_id, full_name, phone, source, status, program_id, assigned_user_id, created_by_user_id, branch_id, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$9) RETURNING id`,
+      [orgId, `Örnek Aday ${i}`, '90539' + String(1000000 + i).slice(1), pick(['phone', 'walk_in', 'instagram_web', 'scholarship_exam']),
+        status, pick(progPool), uid[email], br[b], created]);
+    const calls = 1 + Math.floor(rnd() * 3);
+    let t = created.getTime();
+    for (let c = 0; c < calls; c++) {
+      t = t + Math.floor(rnd() * 4) * 86400000 + 3600000;
+      if (t > Date.now()) break;
+      await db.query(`INSERT INTO interactions (organization_id, lead_id, user_id, status, note, occurred_at) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [orgId, l.id, uid[email], c === calls - 1 ? status : 'informed', pick(notes), new Date(t)]);
+    }
+    if (status === 'enrolled') {
+      const price = pick([45000, 52000, 60000, 38000]);
+      await db.query(
+        `INSERT INTO enrollments (organization_id, branch_id, lead_id, program_id, term, list_price, net_amount, payment_method, consultant_id, created_by, created_at)
+         SELECT $1, $2, $3, program_id, '2026-2027', $4, $4, 'Kart', $5, $5, $6 FROM leads WHERE id = $3`,
+        [orgId, br[b], l.id, price, uid[email], new Date(t)]);
+    }
   }
 }
 

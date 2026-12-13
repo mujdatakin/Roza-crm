@@ -1,0 +1,99 @@
+<%- include('../partials/header') %>
+<%
+  const q = (extra) => { const o = { p: period.key, ...(period.key === 'custom' ? { from: period.from, to: period.to } : {}), ...(scope.branch ? { branch: scope.branch } : {}), ...extra }; Object.keys(o).forEach(k => o[k] == null && delete o[k]); return '/dashboard?' + new URLSearchParams(o).toString(); };
+  const fmtPct = (v) => v == null ? '—' : '%' + String(v).replace('.', ',');
+  const dmy = (s) => s.split('-').reverse().join('.');
+  const maxProg = Math.max(1, ...programs.map(p => p.n));
+%>
+<div class="card dash">
+  <div class="head">
+    <h1><%= title %></h1>
+    <span class="muted"><%= dmy(period.from) %><%= period.from !== period.to ? ' – ' + dmy(period.to) : '' %></span>
+  </div>
+
+  <form method="get" action="/dashboard" class="dash-filters">
+    <div class="seg">
+      <% PERIODS.filter(p => p.key !== 'custom').forEach(p => { %><a href="<%= q({ p: p.key, from: null, to: null }) %>" class="<%= period.key === p.key ? 'on' : '' %>"><%= p.label %></a><% }) %>
+    </div>
+    <input type="hidden" name="p" value="custom">
+    <label class="inline-label">Tarih aralığı <input type="date" name="from" value="<%= period.from %>"> – <input type="date" name="to" value="<%= period.to %>"></label>
+    <% if (filterBranches.length > 1) { %>
+      <select name="branch" onchange="this.form.p.value='<%= period.key %>'; this.form.submit()">
+        <option value="">Tüm şubeler</option>
+        <% filterBranches.forEach(b => { %><option value="<%= b.id %>" <%= scope.branch === b.id ? 'selected' : '' %>><%= b.city ? b.city + ' · ' : '' %><%= b.name %></option><% }) %>
+      </select>
+    <% } %>
+    <button>Uygula</button>
+  </form>
+
+  <h2>Görüşme ve kesin kayıt</h2>
+  <div class="tiles three">
+    <div class="tile"><span class="lbl">Bugün</span><strong><%= fixed.calls_day %></strong><span class="sub">görüşme</span><strong class="g"><%= fixed.enr_day %></strong><span class="sub">kesin kayıt</span></div>
+    <div class="tile"><span class="lbl">Bu hafta</span><strong><%= fixed.calls_week %></strong><span class="sub">görüşme</span><strong class="g"><%= fixed.enr_week %></strong><span class="sub">kesin kayıt</span></div>
+    <div class="tile"><span class="lbl">Bu ay</span><strong><%= fixed.calls_month %></strong><span class="sub">görüşme</span><strong class="g"><%= fixed.enr_month %></strong><span class="sub">kesin kayıt</span></div>
+  </div>
+
+  <h2>Seçilen dönem</h2>
+  <div class="tiles">
+    <div class="tile"><span class="lbl">Yeni aday</span><strong><%= kpi.new_leads %></strong></div>
+    <div class="tile"><span class="lbl">Görüşme</span><strong><%= kpi.calls %></strong><span class="sub"><%= kpi.called_leads %> farklı aday</span></div>
+    <div class="tile"><span class="lbl">Kesin kayıt</span><strong><%= kpi.enrollments %></strong></div>
+    <div class="tile" title="Dönemde gelen <%= kpi.new_leads %> adaydan <%= kpi.cohort_enrolled %> tanesi kesin kayıt oldu"><span class="lbl">Dönüşüm oranı</span><strong><%= fmtPct(pct(kpi.cohort_enrolled, kpi.new_leads)) %></strong><span class="sub"><%= kpi.cohort_enrolled %> / <%= kpi.new_leads %> aday</span></div>
+    <div class="tile <%= kpi.overdue ? 'bad' : '' %>"><span class="lbl">Geciken görev</span><strong><%= kpi.overdue %></strong><span class="sub">şu an</span></div>
+    <% if (!scope.userId) { %><div class="tile"><span class="lbl">Havuzda bekleyen</span><strong><a href="/leads?consultant=none<%= scope.branch ? '&branch=' + scope.branch : '' %>"><%= kpi.pool %></a></strong><span class="sub">şu an</span></div><% } %>
+  </div>
+  <p class="muted small">Dönüşüm oranı: seçilen dönemde sisteme giren adaylardan bugüne kadar kesin kayda dönenlerin oranı. Kesin kayıt sayısı ise dönemde yapılan kayıtlardır (daha önce gelen adaylar dahil).</p>
+
+  <% if (team.length) { %>
+  <h2>Danışman performansı</h2>
+  <table class="list perf">
+    <thead><tr><th>Danışman</th><th class="num">Görüşme</th><th class="num">Aranan aday</th><th class="num">Kesin kayıt</th><th class="num">Yeni aday</th><th class="num">Dönüşüm</th><th class="num">Geciken görev</th></tr></thead>
+    <tbody>
+    <% team.forEach(p => { %>
+      <tr class="<%= p.status === 'passive' ? 'passive' : '' %>">
+        <td data-label="Danışman"><a href="/leads?consultant=<%= p.id %>"><%= p.full_name %></a><%= p.role === 'manager' ? ' (müdür)' : '' %><%= p.status === 'passive' ? ' (pasif)' : '' %></td>
+        <td data-label="Görüşme" class="num"><%= p.calls %></td>
+        <td data-label="Aranan aday" class="num"><%= p.called_leads %></td>
+        <td data-label="Kesin kayıt" class="num"><strong><%= p.enrollments %></strong></td>
+        <td data-label="Yeni aday" class="num"><%= p.new_leads %></td>
+        <td data-label="Dönüşüm" class="num" title="<%= p.cohort_enrolled %> / <%= p.new_leads %>"><%= fmtPct(pct(p.cohort_enrolled, p.new_leads)) %></td>
+        <td data-label="Geciken görev" class="num <%= p.overdue ? 'red' : '' %>"><%= p.overdue %></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table>
+  <% } %>
+
+  <% if (branchRows.length > 1) { %>
+  <h2>Şubeler</h2>
+  <table class="list perf">
+    <thead><tr><th>Şube</th><th class="num">Yeni aday</th><th class="num">Görüşme</th><th class="num">Kesin kayıt</th><th class="num">Dönüşüm</th><th class="num">Havuzda</th></tr></thead>
+    <tbody>
+    <% branchRows.forEach(b => { %>
+      <tr>
+        <td data-label="Şube"><a href="<%= q({ branch: b.id }) %>"><%= b.name %></a> <span class="muted small"><%= b.city || '' %><%= b.type ? ' · ' + A.branchTypeLabel(b.type) : '' %></span></td>
+        <td data-label="Yeni aday" class="num"><%= b.new_leads %></td>
+        <td data-label="Görüşme" class="num"><%= b.calls %></td>
+        <td data-label="Kesin kayıt" class="num"><strong><%= b.enrollments %></strong></td>
+        <td data-label="Dönüşüm" class="num" title="<%= b.cohort_enrolled %> / <%= b.new_leads %>"><%= fmtPct(pct(b.cohort_enrolled, b.new_leads)) %></td>
+        <td data-label="Havuzda" class="num"><%= b.pool %></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table>
+  <% } %>
+
+  <h2>En çok talep gören programlar</h2>
+  <% if (!programs.length) { %><p class="muted">Bu dönemde yeni aday yok.</p><% } else { %>
+  <div class="bars" role="table" aria-label="Program talep dağılımı">
+    <% programs.forEach(p => { %>
+      <div class="bar-row" role="row" title="<%= p.name %>: <%= p.n %> aday, <%= p.enrolled %> kesin kayıt">
+        <span class="bar-label" role="cell"><%= p.name %></span>
+        <span class="bar-track" role="cell"><span class="bar" style="width: <%= (p.n / maxProg * 100).toFixed(1) %>%"></span></span>
+        <span class="bar-val" role="cell"><%= p.n %> <span class="muted small">(<%= p.enrolled %> kayıt)</span></span>
+      </div>
+    <% }) %>
+  </div>
+  <% } %>
+</div>
+<%- include('../partials/footer') %>

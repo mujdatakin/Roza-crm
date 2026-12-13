@@ -161,6 +161,10 @@ function buildLeadFilter(u, query) {
   if (query.grade) add('l.grade = ?', String(query.grade));
   if (query.program) add('l.program_id = ?', Number(query.program) || 0);
   if (query.batch) add('l.import_batch_id = ?', Number(query.batch) || 0);
+  // Kayıt tarihi aralığı (Türkiye saatiyle gün bazında)
+  const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !Number.isNaN(Date.parse(v));
+  if (isDay(query.from)) add(`l.created_at >= (?::date::timestamp AT TIME ZONE 'Europe/Istanbul')`, query.from);
+  if (isDay(query.to)) add(`l.created_at < ((?::date + 1)::timestamp AT TIME ZONE 'Europe/Istanbul')`, query.to);
   if (query.never_called === '1') where.push(`NOT EXISTS (SELECT 1 FROM interactions i WHERE i.lead_id = l.id AND i.kind = 'note')`);
   if (A.canDistribute(u) && query.consultant === 'none') where.push('l.assigned_user_id IS NULL');
   else if (A.canDistribute(u) && query.consultant) add('l.assigned_user_id = ?', Number(query.consultant) || 0);
@@ -217,7 +221,7 @@ router.get('/leads', async (req, res, next) => {
   }
 });
 
-const FILTER_KEYS = ['q', 'status', 'source', 'grade', 'program', 'batch', 'never_called', 'consultant', 'branch'];
+const FILTER_KEYS = ['q', 'status', 'source', 'grade', 'program', 'batch', 'never_called', 'consultant', 'branch', 'from', 'to'];
 const asArray = (v) => (v === undefined || v === '' ? [] : Array.isArray(v) ? v : [v]);
 
 // Dağıtım (yönetici ve şube müdürü). Üç yol:

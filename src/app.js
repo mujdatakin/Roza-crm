@@ -114,6 +114,7 @@ function createApp() {
   app.use(require('./routes/tasks'));
   app.use(require('./routes/enrollments'));
   app.use(require('./routes/kvkk'));
+  app.use(require('./routes/dashboard'));
   app.use('/admin', require('./routes/admin'));
   app.use('/imports', require('./routes/imports'));
 

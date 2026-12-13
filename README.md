@@ -1,4 +1,4 @@
-# Roza CRM — Faz 1 çekirdek (v0.11)
+# Roza CRM — Faz 1 çekirdek (v0.12)
 
 Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Express + PostgreSQL, sunucu taraflı sayfalar (EJS).
 
@@ -47,8 +47,17 @@ Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Expres
 - **Giriş güvenliği (A5):** 5 hatalı denemede 15 dakika kilit (yönetici açabilir). "Şifremi unuttum": 30 dakika geçerli, tek kullanımlık e-posta bağlantısı (`SMTP_URL`, `MAIL_FROM`, `BASE_URL`; SMTP yoksa bağlantı sunucu günlüğüne yazılır). İki adımlı doğrulama (Google/Microsoft Authenticator, QR ile kurulum): herkes açabilir; canlıda (`NODE_ENV=production`) genel yönetici için zorunlu (`REQUIRE_ADMIN_2FA=0/1` ile değiştirilebilir). Telefonunu kaybedenin doğrulamasını yönetici sıfırlar. Pasif kullanıcının oturumu anında düşer.
 - **KVKK:** Aday formunda aydınlatma (tarih otomatik, kanal zorunlu) ve ticari ileti izni; izin değişikliği geçmişe yazılır. Not alanlarında özel nitelikli veri uyarısı. Aday sayfası her açılışta erişim kaydına yazılır; yönetici "KVKK işlemleri" bölümünde kimin baktığını görür, ilgili kişi verisini JSON indirir ve adayı anonimleştirir. `npm run retention` (günde bir, cron): kesin kayıt olmayan ve 2 yıldır (`RETENTION_YEARS`) hareketsiz adaylar anonimleşir. Sunucu Türkiye'de barındırılmalı.
 
+## v0.12: Yönetici paneli (/dashboard)
+- Bugün / bu hafta / bu ay toplam görüşme ve kesin kayıt sayıları.
+- Dönem seçimi (bugün, bu hafta, bu ay, son 30 gün, tarih aralığı) ve şube filtresi: yeni aday, görüşme (farklı aday sayısıyla), kesin kayıt, dönüşüm oranı, geciken görev, havuz.
+- **Dönüşüm oranı (karar A6):** dönemde sisteme giren adaylardan bugüne kadar kesin kayda dönenlerin oranı. Aday bazında "dönemde atanma" zamanı ayrıca tutulmadığı için adayın kayıt tarihi ve şu anki danışmanı esas alınır.
+- Danışman performans tablosu (görüşme, aranan aday, kesin kayıt, yeni aday, dönüşüm %, geciken görev) ve şube tablosu.
+- En çok talep gören programlar (dönemde gelen adaylar, yanında kesin kayıt sayısı).
+- Genel yönetici tüm şubeleri, şube müdürü kendi şubelerini, danışman "Özetim" olarak sadece kendi sayılarını görür.
+- Aday listesinde kayıt tarihi aralığı filtresi.
+
 ## Henüz yok (sonraki adımlar)
-Taksit tahsilatı (ödendi işaretleme, geciken ödemeler), gelişmiş arama (tarih aralığı), yönetici dashboard'u (dönüşüm oranı: dönemde atanan yeni adaylardan kesin kayda dönenler, A6), SMS.
+Taksit tahsilatı (karar: Faz 1'de yok), SMS (Faz 2), kayıt iptali.
 
 ## Kurulum
 ```bash

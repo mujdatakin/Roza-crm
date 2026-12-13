@@ -40,6 +40,7 @@
       <% consultants.forEach(c => { %><option value="<%= c.id %>" <%= String(filters.consultant) === String(c.id) ? 'selected' : '' %>><%= c.full_name %><%= isAdm && c.branch_name ? ' · ' + c.branch_name : '' %></option><% }) %>
     </select>
     <% } %>
+    <label class="check" title="Kayıt tarihi">Kayıt: <input type="date" name="from" value="<%= filters.from || '' %>"> – <input type="date" name="to" value="<%= filters.to || '' %>"></label>
     <label class="check"><input type="checkbox" name="never_called" value="1" <%= filters.never_called === '1' ? 'checked' : '' %>> Hiç görüşülmemiş</label>
     <button>Ara</button>
   </form>
@@ -50,7 +51,7 @@
     <summary>Bu filtredeki <%= total %> adayı dağıt</summary>
     <form method="post" action="/leads/assign" id="bulk-form">
       <input type="hidden" name="_csrf" value="<%= csrf %>">
-      <% ['q','status','source','grade','program','batch','never_called','consultant','branch'].forEach(k => { if (filters[k]) { %><input type="hidden" name="<%= k %>" value="<%= filters[k] %>"><% } }) %>
+      <% ['q','status','source','grade','program','batch','never_called','consultant','branch','from','to'].forEach(k => { if (filters[k]) { %><input type="hidden" name="<%= k %>" value="<%= filters[k] %>"><% } }) %>
       <label class="check"><input type="radio" name="mode" value="counts" checked> Kişi başı adet girerek (ör. Ayşe 300, Burak 500)</label>
       <label class="check"><input type="radio" name="mode" value="equal"> İşaretlenenlere eşit dağıt</label>
       <table class="list dist-table">
@@ -79,7 +80,7 @@
   <form method="post" action="/leads/assign" id="sel-form" class="selbar">
     <input type="hidden" name="_csrf" value="<%= csrf %>">
     <input type="hidden" name="mode" value="selected">
-    <% ['q','status','source','grade','program','batch','never_called','consultant','branch'].forEach(k => { if (filters[k]) { %><input type="hidden" name="<%= k %>" value="<%= filters[k] %>"><% } }) %>
+    <% ['q','status','source','grade','program','batch','never_called','consultant','branch','from','to'].forEach(k => { if (filters[k]) { %><input type="hidden" name="<%= k %>" value="<%= filters[k] %>"><% } }) %>
     <span><strong id="sel-count">0</strong> seçili</span>
     <select name="target">
       <option value="">— Kime? —</option>
