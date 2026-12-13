@@ -37,8 +37,8 @@ function scope(u, view, params) {
   const where = [`t.organization_id = $${params.length}`, `t.status = 'pending'`];
   if (view === 'team' && A.canDistribute(u)) {
     if (A.isManager(u)) {
-      params.push(u.branch_id);
-      where.push(`t.branch_id = $${params.length}`);
+      params.push(A.branchIds(u));
+      where.push(`t.branch_id = ANY($${params.length})`);
     }
   } else {
     params.push(u.id);
@@ -133,7 +133,7 @@ router.post('/tasks', async (req, res, next) => {
     );
     if (!lead && !values.lead_name) return fail('Aday sistemde kayıtlı değil; ad soyad girin.');
     if (lead) {
-      if (A.isManager(u) && lead.branch_id !== u.branch_id) return fail('Bu numara başka bir şubede kayıtlı.');
+      if (A.isManager(u) && !A.inBranches(u, lead.branch_id)) return fail('Bu numara başka bir şubede kayıtlı.');
       if (lead.assigned_user_id && lead.assigned_user_id !== assignee.id) {
         return fail(`Bu aday ${lead.owner_name} danışmanında kayıtlı. Görevi ${lead.owner_name} kişisine atayın ya da önce adayı devredin.`);
       }
@@ -143,8 +143,8 @@ router.post('/tasks', async (req, res, next) => {
       await client.query('BEGIN');
       if (lead && !lead.assigned_user_id) {
         // Havuzdaki aday görev verilen kişiye atanır
-        await client.query(`UPDATE leads SET assigned_user_id = $1, branch_id = COALESCE($2, branch_id), updated_at = now() WHERE id = $3`,
-          [assignee.id, assignee.branch_id, lead.id]);
+        await client.query(`UPDATE leads SET assigned_user_id = $1, branch_id = $2, updated_at = now() WHERE id = $3`,
+          [assignee.id, A.targetBranch(assignee, lead.branch_id), lead.id]);
         await client.query(
           `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, kind) VALUES ($1,$2,$3,$4,$5,'system')`,
           [u.organization_id, lead.id, u.id, lead.status, `Danışman ataması: ${assignee.full_name} (görev ile)`]
@@ -153,7 +153,7 @@ router.post('/tasks', async (req, res, next) => {
       await client.query(
         `INSERT INTO tasks (organization_id, branch_id, assigned_user_id, created_by_user_id, lead_id, lead_name, phone, program_id, due_at, description)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [u.organization_id, assignee.branch_id || (lead && lead.branch_id) || null, assignee.id, u.id, lead ? lead.id : null,
+        [u.organization_id, lead ? A.targetBranch(assignee, lead.branch_id) : assignee.branch_id, assignee.id, u.id, lead ? lead.id : null,
           lead ? lead.full_name : values.lead_name, phone, values.program_id || (lead && lead.program_id) || null, due, values.description || null]
       );
       await client.query('COMMIT');
@@ -174,7 +174,7 @@ async function loadTask(req, res) {
   const { rows: [t] } = await db.query(
     `SELECT * FROM tasks WHERE id = $1 AND organization_id = $2`, [Number(req.params.id) || 0, req.user.organization_id]);
   const u = req.user;
-  const ok = t && (t.assigned_user_id === u.id || A.isAdmin(u) || (A.isManager(u) && t.branch_id === u.branch_id));
+  const ok = t && (t.assigned_user_id === u.id || A.isAdmin(u) || (A.isManager(u) && A.inBranches(u, t.branch_id)));
   if (!ok) {
     res.status(404).render('error', { title: 'Bulunamadı', message: 'Görev bulunamadı.' });
     return null;

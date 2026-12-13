@@ -1,18 +1,30 @@
 <%- include('../partials/header') %>
 <div class="card">
   <h1>Şubeler</h1>
-  <p class="muted small">Her şubenin müdürü kendi şubesinin adaylarını görür ve danışmanlarına istediği gibi dağıtır. Müdür atamak için Kullanıcılar sayfasında kişinin rolünü "Şube Müdürü" yapın.</p>
+  <p class="muted small">Her şubenin müdürü bağlı olduğu şubelerin adaylarını görür ve danışmanlarına istediği gibi dağıtır. Bir kişiyi birden fazla şubeye bağlamak ya da müdür yapmak için Kullanıcılar sayfasını kullanın.</p>
   <table class="list">
-    <thead><tr><th>Şube</th><th>Müdür</th><th>Kullanıcı</th><th>Aday</th><th>Havuzda</th><th></th></tr></thead>
+    <thead><tr><th>İl</th><th>Şube</th><th>Tür</th><th>Müdür</th><th>Kullanıcı</th><th>Aday</th><th>Havuzda</th><th></th></tr></thead>
     <tbody>
     <% branches.forEach(b => { %>
       <tr class="<%= b.active ? '' : 'passive' %>">
+        <td data-label="İl"><%= b.city || '—' %></td>
         <td data-label="Şube"><%= b.name %></td>
+        <td data-label="Tür"><%= A.branchTypeLabel(b.type) || '—' %></td>
         <td data-label="Müdür"><%= b.managers || '—' %></td>
         <td data-label="Kullanıcı"><%= b.user_count %></td>
         <td data-label="Aday"><a href="/leads?branch=<%= b.id %>"><%= b.lead_count %></a></td>
         <td data-label="Havuzda"><a href="/leads?branch=<%= b.id %>&consultant=none"><%= b.pool_count %></a></td>
-        <td>
+        <td class="ops">
+          <details class="branch-edit">
+            <summary>Düzenle</summary>
+            <form method="post" action="/admin/branches/<%= b.id %>" class="inline">
+              <input type="hidden" name="_csrf" value="<%= csrf %>">
+              <input name="name" value="<%= b.name %>" required>
+              <input name="city" value="<%= b.city || '' %>" placeholder="İl">
+              <select name="type"><option value="">— Tür —</option><% A.BRANCH_TYPES.forEach(t => { %><option value="<%= t.key %>" <%= b.type === t.key ? 'selected' : '' %>><%= t.label %></option><% }) %></select>
+              <button>Kaydet</button>
+            </form>
+          </details>
           <form method="post" action="/admin/branches/<%= b.id %>/toggle" class="inline">
             <input type="hidden" name="_csrf" value="<%= csrf %>">
             <button><%= b.active ? 'Pasife al' : 'Aktifleştir' %></button>
@@ -25,6 +37,8 @@
   <form method="post" action="/admin/branches" class="inline add" style="margin-top:14px">
     <input type="hidden" name="_csrf" value="<%= csrf %>">
     <input name="name" placeholder="Yeni şube adı (ör. Kadıköy)" required>
+    <input name="city" placeholder="İl (ör. İstanbul)">
+    <select name="type"><option value="">— Tür —</option><% A.BRANCH_TYPES.forEach(t => { %><option value="<%= t.key %>"><%= t.label %></option><% }) %></select>
     <button class="primary">Ekle</button>
   </form>
 </div>

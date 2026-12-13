@@ -216,3 +216,16 @@ CREATE TABLE IF NOT EXISTS installments (
   paid_at       TIMESTAMPTZ,
   UNIQUE (enrollment_id, no)
 );
+
+-- v0.10: şube ili ve türü; kullanıcı birden fazla şubeye bağlanabilir (users.branch_id = ana şube)
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS city TEXT;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS type TEXT;
+ALTER TABLE branches DROP CONSTRAINT IF EXISTS branches_type_check;
+ALTER TABLE branches ADD CONSTRAINT branches_type_check CHECK (type IS NULL OR type IN ('dershane', 'okul'));
+CREATE TABLE IF NOT EXISTS user_branches (
+  user_id   INTEGER NOT NULL REFERENCES users(id),
+  branch_id INTEGER NOT NULL REFERENCES branches(id),
+  PRIMARY KEY (user_id, branch_id)
+);
+INSERT INTO user_branches (user_id, branch_id)
+  SELECT id, branch_id FROM users WHERE branch_id IS NOT NULL ON CONFLICT DO NOTHING;

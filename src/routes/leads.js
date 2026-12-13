@@ -74,6 +74,12 @@ router.get('/api/phone-check', async (req, res, next) => {
   }
 });
 
+// Yeni aday formundaki şube seçenekleri: yönetici hepsi; birden çok şubeli kişi kendi şubeleri; tek şubeli kişi seçim yapmaz
+async function formBranches(u) {
+  if (isAdmin(u)) return A.branches(u.organization_id);
+  return A.branchIds(u).length > 1 ? A.ownBranches(u) : [];
+}
+
 // Liste filtresi (liste ve toplu dağıtım aynı filtreyi kullanır)
 function buildLeadFilter(u, query) {
   const where = [];
@@ -99,7 +105,7 @@ function buildLeadFilter(u, query) {
   if (query.never_called === '1') where.push(`NOT EXISTS (SELECT 1 FROM interactions i WHERE i.lead_id = l.id AND i.kind = 'note')`);
   if (A.canDistribute(u) && query.consultant === 'none') where.push('l.assigned_user_id IS NULL');
   else if (A.canDistribute(u) && query.consultant) add('l.assigned_user_id = ?', Number(query.consultant) || 0);
-  if (isAdmin(u) && query.branch) add('l.branch_id = ?', Number(query.branch) || 0);
+  if (A.canDistribute(u) && query.branch) add('l.branch_id = ?', Number(query.branch) || 0);
   return { where: where.join(' AND '), params };
 }
 
@@ -145,7 +151,7 @@ router.get('/leads', async (req, res, next) => {
       batches,
       programs: await getPrograms(u.organization_id),
       consultants: A.canDistribute(u) ? await A.assignableUsers(u) : [],
-      branches: isAdmin(u) ? await A.branches(u.organization_id) : [],
+      branches: isAdmin(u) ? await A.branches(u.organization_id) : A.isManager(u) && A.branchIds(u).length > 1 ? await A.ownBranches(u) : [],
     });
   } catch (e) {
     next(e);
@@ -198,13 +204,13 @@ router.post('/leads/assign', async (req, res, next) => {
       } else {
         const target = byId.get(Number(t));
         if (!target) return fail('Atanacak kişiyi seçin.');
-        plan = (l) => ({ to: target.id, branch: target.branch_id || l.branch_id });
+        plan = (l) => ({ to: target.id, branch: A.targetBranch(target, l.branch_id) });
       }
     } else if (mode === 'equal') {
       const users = asArray(req.body.user_ids).map(Number).map((id) => byId.get(id)).filter(Boolean);
       if (!users.length) return fail('Dağıtım için en az bir kişi seçin.');
       let i = 0;
-      plan = (l) => { const t = users[i++ % users.length]; return { to: t.id, branch: t.branch_id || l.branch_id }; };
+      plan = (l) => { const t = users[i++ % users.length]; return { to: t.id, branch: A.targetBranch(t, l.branch_id) }; };
     } else if (mode === 'counts') {
       const quota = [];
       for (const x of allowed) {
@@ -213,11 +219,11 @@ router.post('/leads/assign', async (req, res, next) => {
       }
       if (!quota.length) return fail('En az bir kişiye adet girin.');
       let qi = 0;
-      plan = () => {
+      plan = (l) => {
         while (qi < quota.length && quota[qi].n === 0) qi++;
         if (qi >= quota.length) return null;
         quota[qi].n--;
-        return { to: quota[qi].user.id, branch: quota[qi].user.branch_id };
+        return { to: quota[qi].user.id, branch: A.targetBranch(quota[qi].user, l.branch_id) };
       };
     } else return fail('Geçersiz işlem.');
 
@@ -239,7 +245,7 @@ router.post('/leads/assign', async (req, res, next) => {
         if (!p) break;
         touched++;
         // Müdür şubesi dışına taşıyamaz (assignableUsers zaten şubeyle sınırlı; bu ek güvence).
-        if (A.isManager(u) && p.branch !== u.branch_id) continue;
+        if (A.isManager(u) && !A.inBranches(u, p.branch)) continue;
         if (p.to !== l.assigned_user_id || p.branch !== l.branch_id) changes.push({ ...l, to: p.to, newBranch: p.branch });
       }
       if (changes.length) {
@@ -275,10 +281,10 @@ router.get('/leads/new', async (req, res, next) => {
   try {
     res.render('leads/new', {
       title: 'Yeni Aday',
-      values: { status: 'new', phone: req.query.phone || '' },
+      values: { status: 'new', phone: req.query.phone || '', branch_id: req.user.branch_id },
       errors: {},
       programs: await getPrograms(req.user.organization_id),
-      branches: isAdmin(req.user) ? await A.branches(req.user.organization_id) : [],
+      branches: await formBranches(req.user),
     });
   } catch (e) {
     next(e);
@@ -345,13 +351,13 @@ router.post('/leads', async (req, res, next) => {
     // Kesin kayıt için kayıt bilgileri gerekir: aday önce "Yeni Kayıt" olarak açılır, sonra kayıt formuna gidilir.
     const wantsEnroll = values.status === 'enrolled';
     if (wantsEnroll) values.status = 'new';
-    // Şube: yönetici formdan seçer, diğerleri kendi şubesine kaydeder.
+    // Şube: yönetici tüm şubelerden, birden çok şubeye bağlı kişi kendi şubelerinden seçer; tek şubeli kişide otomatik.
     let branchId = u.branch_id;
-    const allBranches = isAdmin(u) ? await A.branches(u.organization_id) : [];
-    if (isAdmin(u)) {
+    const allBranches = await formBranches(u);
+    if (allBranches.length) {
       values.branch_id = Number(req.body.branch_id) || null;
       branchId = allBranches.some((b) => b.id === values.branch_id) ? values.branch_id : null;
-      if (!branchId && allBranches.length) errors.branch_id = 'Şube seçin.';
+      if (!branchId) errors.branch_id = 'Şube seçin.';
     }
     let duplicate = null;
     if (phone && !errors.phone) {

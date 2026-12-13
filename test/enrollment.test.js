@@ -2,6 +2,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const request = require('supertest');
 const bcrypt = require('bcryptjs');
+require('./_guard');
 const db = require('../src/db');
 const E = require('../src/enrollment');
 const { createApp } = require('../src/app');

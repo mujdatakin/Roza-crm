@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const request = require('supertest');
 const bcrypt = require('bcryptjs');
+require('./_guard');
 const db = require('../src/db');
 const { createApp } = require('../src/app');
 const { seed } = require('../scripts/seed');

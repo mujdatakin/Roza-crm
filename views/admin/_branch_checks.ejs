@@ -1,0 +1,7 @@
+<div class="branch-checks">
+<% let lastCity; branches.forEach(b => { if (b.city !== lastCity) { lastCity = b.city; %>
+  <div class="city"><%= b.city || 'İl belirtilmemiş' %></div>
+<% } %>
+  <label class="chk"><input type="checkbox" name="branch_ids" value="<%= b.id %>" <%= checked.includes(b.id) ? 'checked' : '' %>> <%= b.name %><% if (b.type) { %> <span class="muted small">(<%= A.branchTypeLabel(b.type) %>)</span><% } %></label>
+<% }) %>
+</div>

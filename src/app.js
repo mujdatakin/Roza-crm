@@ -6,6 +6,7 @@ const PgStore = require('connect-pg-simple')(session);
 const db = require('./db');
 const C = require('./constants');
 const { formatPhone } = require('./phone');
+const A = require('./access');
 
 function createApp() {
   const app = express();
@@ -40,7 +41,7 @@ function createApp() {
       if (req.session.userId) {
         const { rows } = await db.query(
           `SELECT u.id, u.organization_id, u.branch_id, u.full_name, u.email, u.role, u.status, u.can_post_feed,
-                  o.name AS org_name, b.name AS branch_name
+                  o.name AS org_name, ${A.USER_BRANCH_NAMES} AS branch_name, ${A.USER_BRANCH_IDS} AS branch_ids
              FROM users u JOIN organizations o ON o.id = u.organization_id
              LEFT JOIN branches b ON b.id = u.branch_id
             WHERE u.id = $1`,

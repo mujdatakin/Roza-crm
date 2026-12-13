@@ -54,7 +54,7 @@
       <select name="target_branch">
         <option value="">— Seçin —</option>
         <% branches.forEach(b => { %><option value="<%= b.id %>" <%= String(values.target_branch) === String(b.id) ? 'selected' : '' %>><%= b.name %></option><% }) %>
-        <option value="column" <%= values.target_branch === 'column' ? 'selected' : '' %>>Dosyadaki "Şube" sütununa göre</option>
+        <% if (user.role === 'admin') { %><option value="column" <%= values.target_branch === 'column' ? 'selected' : '' %>>Dosyadaki "Şube" sütununa göre</option><% } %>
       </select>
     </label>
     <% } else { %>

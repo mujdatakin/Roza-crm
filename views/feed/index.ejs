@@ -14,11 +14,11 @@
             <option value="">Tüm şubelere</option>
             <% branches.forEach(b => { %><option value="<%= b.id %>"><%= b.name %> şubesine</option><% }) %>
           </select>
-          <% } else if (user.role === 'manager') { %><span class="muted small"><%= user.branch_name %> şubesine</span>
+          <% } else if (user.role === 'manager' && myBranches.length <= 1) { %><span class="muted small"><%= user.branch_name %> şubesine</span>
           <% } else { %>
           <select name="branch_id">
-            <option value="">Tüm şubelere</option>
-            <option value="own"><%= user.branch_name %> şubesine</option>
+            <% if (user.role !== 'manager') { %><option value="">Tüm şubelere</option><% } %>
+            <% myBranches.forEach(b => { %><option value="<%= b.id %>"><%= b.name %> şubesine</option><% }) %>
           </select>
           <% } %>
           <button class="primary">Gönder</button>
@@ -41,6 +41,10 @@
                 <option value="">Tüm şubeler</option>
                 <% branches.forEach(b => { %><option value="<%= b.id %>"><%= b.name %> şubesi</option><% }) %>
               </select>
+            </label>
+            <% } else if (myBranches.length > 1) { %>
+            <label>Kime
+              <select name="branch_id"><% myBranches.forEach(b => { %><option value="<%= b.id %>"><%= b.name %> şubesi</option><% }) %></select>
             </label>
             <% } %>
           </div>
@@ -120,9 +124,9 @@
       <thead><tr><th>#</th><th>Şube</th><th>Bugün</th><th>Bu hafta</th></tr></thead>
       <tbody>
       <% board.forEach((b, i) => { %>
-        <tr class="<%= user.branch_id === b.id ? 'mine' : '' %>">
+        <tr class="<%= A.inBranches(user, b.id) ? 'mine' : '' %>">
           <td><%= b.week ? (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1) : '–' %></td>
-          <td><%= b.name %></td><td><%= b.today %></td><td><strong><%= b.week %></strong></td>
+          <td><%= b.name %><% if (b.city) { %><br><span class="muted small"><%= b.city %><%= b.type ? ' · ' + A.branchTypeLabel(b.type) : '' %></span><% } %></td><td><%= b.today %></td><td><strong><%= b.week %></strong></td>
         </tr>
       <% }) %>
       </tbody>

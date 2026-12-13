@@ -1,11 +1,12 @@
-# Roza CRM — Faz 1 çekirdek (v0.9)
+# Roza CRM — Faz 1 çekirdek (v0.10)
 
 Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Express + PostgreSQL, sunucu taraflı sayfalar (EJS).
 
 ## Bu sürümde olanlar
 - E-posta veya kullanıcı adı + şifre ile giriş (bcrypt hash, oturumlar veritabanında)
-- Roller: **Genel Yönetici** (tüm şubeler), **Şube Müdürü** (kendi şubesi), **Danışman** (kendisine atananlar)
-- Şubeler (Yönetici > Şubeler). Eski veriler ilk açılışta otomatik "Merkez" şubesine bağlanır.
+- Roller: **Genel Yönetici** (tüm şubeler), **Şube Müdürü** (bağlı olduğu şubeler), **Danışman** (kendisine atananlar)
+- Şubeler (Yönetici > Şubeler): ad, **il** ve **tür** (Dershane / Okul); il bazında sıralı, düzenlenebilir. Eski veriler ilk açılışta otomatik "Merkez" şubesine bağlanır.
+- **Çoklu şube (v0.10):** yönetici bir danışmanı veya müdürü birden fazla şubeye bağlar (Kullanıcılar > şube kutucukları). Müdür bağlı olduğu tüm şubeleri görür ve dağıtır; çok şubeli danışman yeni adayda şubeyi seçer. Kişi bir şubeden çıkarılırsa o şubedeki adayları ve bekleyen görevleri ana şubesine geçer.
 - Şube havuzu: atanmamış adaylar. Yönetici listeyi bir şubeye (veya dosyadaki Şube sütununa göre) yükler, müdür dağıtır.
 - Serbest dağıtım (yönetici ve müdür): listeden tek tek seçip birine atama, kişi başı adet girerek dağıtma, eşit dağıtma.
   Müdür yalnızca kendi şubesindeki kişi ve adaylarla işlem yapabilir. Her atama aday geçmişine işlenir.
@@ -53,8 +54,10 @@ npm start   # http://localhost:3000
 ```
 Canlıda `NODE_ENV=production` verin (çerez yalnızca HTTPS'te gönderilir).
 
+Deneme verisi (13 örnek şube, örnek kullanıcılar, şifre `demo12345`): `npm run demo`. Şube adları örnektir.
+
 ## Test
 ```bash
 createdb crm_test
-npm test    # TEST_DATABASE_URL ile farklı veritabanı verilebilir; test veritabanını sıfırlar
+npm test    # TEST_DATABASE_URL ile farklı veritabanı verilebilir; test veritabanını sıfırlar; adı _test ile bitmeyen veritabanında çalışmaz
 ```

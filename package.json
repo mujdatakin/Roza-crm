@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "seed": "node scripts/seed.js",
+    "demo": "node scripts/demo.js",
     "test": "DATABASE_URL=${TEST_DATABASE_URL:-postgres://crm:crm@localhost:5432/crm_test} node --test --test-concurrency=1 test/*.test.js"
   },
   "keywords": [],

@@ -20,7 +20,7 @@ async function programs(orgId) {
 async function listBatches(u) {
   const params = [u.organization_id];
   let cond = '';
-  if (A.isManager(u)) { params.push(u.branch_id); cond = ' AND b.branch_id = $2'; }
+  if (A.isManager(u)) { params.push(A.branchIds(u)); cond = ' AND (b.branch_id = ANY($2) OR (b.branch_id IS NULL AND b.created_by = ' + Number(u.id) + '))'; }
   const { rows } = await db.query(
     `SELECT b.id, b.name, b.file_name, b.status, b.total_count, b.created_count, b.duplicate_count, b.invalid_count,
             b.created_at, u.full_name AS creator_name, br.name AS branch_name
@@ -39,7 +39,7 @@ async function loadBatch(req, res) {
     [Number(req.params.id) || 0, req.user.organization_id]
   );
   const b = rows[0];
-  if (!b || (A.isManager(req.user) && b.branch_id !== req.user.branch_id)) {
+  if (!b || (A.isManager(req.user) && !(A.inBranches(req.user, b.branch_id) || (!b.branch_id && b.created_by === req.user.id)))) {
     res.status(404).render('error', { title: 'Bulunamadı', message: 'Yükleme bulunamadı.' });
     return null;
   }
@@ -74,7 +74,7 @@ router.post('/', (req, res, next) => {
         `INSERT INTO import_batches (organization_id, name, file_name, headers, rows, total_count, created_by, branch_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
         [u.organization_id, name, fileName, JSON.stringify(parsed.headers), JSON.stringify(parsed.rows), parsed.rows.length, u.id,
-          A.isManager(u) ? u.branch_id : null]
+          A.isManager(u) && A.branchIds(u).length === 1 ? u.branch_id : null]
       );
       res.redirect(`/imports/${rows[0].id}`);
     } catch (e) {
@@ -93,7 +93,7 @@ async function renderPreview(req, res, batch, { mapping, values, error, status =
     sample: batch.rows.slice(0, 8),
     users: await A.assignableUsers(u),
     programs: await programs(u.organization_id),
-    branches: A.isAdmin(u) ? await A.branches(u.organization_id) : [],
+    branches: A.isAdmin(u) ? await A.branches(u.organization_id) : A.branchIds(u).length > 1 ? await A.ownBranches(u) : [],
     values,
     error,
   });
@@ -140,6 +140,7 @@ router.post('/:id', async (req, res, next) => {
     });
     const allPrograms = await programs(u.organization_id);
     const allBranches = A.isAdmin(u) ? await A.branches(u.organization_id) : [];
+    const myBranches = A.isManager(u) ? await A.ownBranches(u) : [];
     const users = await A.assignableUsers(u);
     const values = {
       name: String(req.body.name || '').trim() || batch.name,
@@ -151,9 +152,13 @@ router.post('/:id', async (req, res, next) => {
       user_ids: asArray(req.body.user_ids).map(Number).filter((id) => users.some((x) => x.id === id)),
     };
     // Hedef şube: müdürde kendi şubesi; yöneticide seçilen şube veya dosyadaki "Şube" sütunu
-    let branchId = A.isManager(u) ? u.branch_id : null;
+    let branchId = null;
     const byColumn = A.isAdmin(u) && values.target_branch === 'column';
-    if (A.isAdmin(u) && !byColumn) {
+    if (A.isManager(u)) {
+      // Tek şubeli müdür kendi şubesine; çok şubeli müdür kendi şubelerinden birini seçer
+      if (myBranches.length === 1) branchId = myBranches[0].id;
+      else branchId = (myBranches.find((b) => String(b.id) === values.target_branch) || {}).id || null;
+    } else if (!byColumn) {
       const br = allBranches.find((b) => String(b.id) === values.target_branch);
       branchId = br ? br.id : null;
     }
@@ -202,7 +207,7 @@ router.post('/:id', async (req, res, next) => {
       for (const c of unique) {
         const e = existingByPhone.get(c.phone);
         if (e) {
-          const visible = A.isAdmin(u) || e.branch_id === u.branch_id;
+          const visible = A.isAdmin(u) || A.inBranches(u, e.branch_id);
           duplicates.push({
             row: c.row, name: c.full_name, phone: c.phone, lead_id: visible ? e.id : null,
             reason: `Sistemde kayıtlı · ${e.branch_name || '-'} · ${e.consultant_name || 'havuzda'} · ${C.statusLabel(e.status)}`,
@@ -229,7 +234,7 @@ router.post('/:id', async (req, res, next) => {
             part.map((c) => c.full_name), part.map((c) => c.phone), part.map((c) => c.email), part.map((c) => c.program_id),
             asg.map((a) => (a ? a.id : null)), part.map((c) => c.parent_name), part.map((c) => c.grade), part.map((c) => c.yks_field),
             part.map((c) => (c.extra ? JSON.stringify(c.extra) : null)),
-            part.map((c, j) => (asg[j] && asg[j].branch_id) || c.branch_id)]
+            part.map((c, j) => (asg[j] ? A.targetBranch(asg[j], c.branch_id) : c.branch_id))]
         );
         created = created.concat(ins);
       }

@@ -12,7 +12,10 @@
           <form method="post" action="/admin/users/<%= u.id %>/role" class="inline role-form">
             <input type="hidden" name="_csrf" value="<%= csrf %>">
             <select name="role"><% A.ROLES.forEach(r => { %><option value="<%= r.key %>" <%= u.role === r.key ? 'selected' : '' %>><%= r.label %></option><% }) %></select>
-            <select name="branch_id"><option value="">— Şube —</option><% branches.forEach(b => { %><option value="<%= b.id %>" <%= u.branch_id === b.id ? 'selected' : '' %>><%= b.name %></option><% }) %></select>
+            <details class="branch-pick">
+              <summary><%= u.branch_name || (u.role === 'admin' ? 'Tüm şubeler' : '— Şube seçin —') %></summary>
+              <%- include('_branch_checks', { checked: u.branch_ids || [] }) %>
+            </details>
             <button>Kaydet</button>
           </form>
         </td>
@@ -62,13 +65,11 @@
           <% A.ROLES.forEach(r => { %><option value="<%= r.key %>" <%= values.role === r.key ? 'selected' : '' %>><%= r.label %></option><% }) %>
         </select>
       </label>
-      <label>Şube (genel yönetici hariç)
-        <select name="branch_id">
-          <option value="">— Seçin —</option>
-          <% branches.forEach(b => { %><option value="<%= b.id %>" <%= String(values.branch_id) === String(b.id) ? 'selected' : '' %>><%= b.name %></option><% }) %>
-        </select>
-      </label>
     </div>
+    <fieldset class="branch-checks-box">
+      <legend>Şubeler (genel yönetici hariç; birden fazla seçilebilir)</legend>
+      <%- include('_branch_checks', { checked: (values.branch_ids || []) }) %>
+    </fieldset>
     <% if (errors.branch_id) { %><div class="err"><%= errors.branch_id %></div><% } %>
     <button class="primary">Ekle</button>
   </form>

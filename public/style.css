@@ -160,3 +160,12 @@ table.plan tbody tr{cursor:default}
 a.enroll-btn{background:#12b76a;border-color:#12b76a;color:#fff;font-weight:600;margin-left:6px}
 .enrollment-card{border-top:4px solid #12b76a}
 @media (max-width:760px){.row3{grid-template-columns:1fr}.summary{grid-template-columns:1fr 1fr}}
+
+/* v0.10: çoklu şube seçimi */
+.branch-pick, .branch-edit { display: inline-block; vertical-align: middle; }
+.branch-pick summary, .branch-edit summary { cursor: pointer; font-size: .9em; }
+.branch-checks { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 6px 0; max-width: 520px; }
+.branch-checks .city { width: 100%; font-weight: 600; margin-top: 4px; font-size: .85em; color: #555; }
+.branch-checks .chk { display: inline-flex; align-items: center; gap: 4px; font-weight: normal; margin: 0; }
+.branch-checks .chk input { width: auto; margin: 0; }
+.branch-checks-box { border: 1px solid #ddd; border-radius: 6px; padding: 6px 10px; margin: 10px 0; }

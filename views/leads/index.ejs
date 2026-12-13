@@ -28,7 +28,7 @@
       <option value="">Tüm listeler</option>
       <% batches.forEach(b => { %><option value="<%= b.id %>" <%= String(filters.batch) === String(b.id) ? 'selected' : '' %>><%= b.name %></option><% }) %>
     </select>
-    <% if (isAdm) { %>
+    <% if (branches.length) { %>
     <select name="branch">
       <option value="">Tüm şubeler</option>
       <% branches.forEach(b => { %><option value="<%= b.id %>" <%= String(filters.branch) === String(b.id) ? 'selected' : '' %>><%= b.name %></option><% }) %>

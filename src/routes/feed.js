@@ -14,8 +14,8 @@ function visibility(u, params) {
   params.push(u.organization_id);
   let sql = `p.organization_id = $${params.length} AND p.deleted_at IS NULL`;
   if (!A.isAdmin(u)) {
-    params.push(u.branch_id || 0);
-    sql += ` AND (p.branch_id IS NULL OR p.branch_id = $${params.length})`;
+    params.push(A.branchIds(u));
+    sql += ` AND (p.branch_id IS NULL OR p.branch_id = ANY($${params.length}))`;
   }
   return sql;
 }
@@ -41,14 +41,14 @@ async function leaderboard(orgId) {
     `WITH bounds AS (
        SELECT (date_trunc('day', now() AT TIME ZONE 'Europe/Istanbul') AT TIME ZONE 'Europe/Istanbul') AS day_start,
               (date_trunc('week', now() AT TIME ZONE 'Europe/Istanbul') AT TIME ZONE 'Europe/Istanbul') AS week_start)
-     SELECT b.id, b.name,
+     SELECT b.id, b.name, b.city, b.type,
             count(p.id) FILTER (WHERE p.created_at >= bounds.day_start)::int AS today,
             count(p.id) FILTER (WHERE p.created_at >= bounds.week_start)::int AS week
        FROM branches b CROSS JOIN bounds
        LEFT JOIN leads l ON l.branch_id = b.id
        LEFT JOIN posts p ON p.lead_id = l.id AND p.kind = 'enrollment' AND p.deleted_at IS NULL
       WHERE b.organization_id = $1 AND b.active
-      GROUP BY b.id, b.name
+      GROUP BY b.id, b.name, b.city, b.type
       ORDER BY week DESC, today DESC, b.name`,
     [orgId]
   );
@@ -95,6 +95,7 @@ router.get('/feed', async (req, res, next) => {
       filters: f,
       board: await leaderboard(u.organization_id),
       branches: A.isAdmin(u) ? await A.branches(u.organization_id) : [],
+      myBranches: A.isAdmin(u) ? [] : await A.ownBranches(u),
     });
   } catch (e) {
     next(e);
@@ -113,9 +114,15 @@ router.post('/feed', async (req, res, next) => {
     const body = String(req.body.body || '').trim().slice(0, 5000);
     const tag = isMessage ? null : F.TAGS.some((t) => t.key === req.body.tag) ? req.body.tag : 'general';
     let branchId = null;
-    if (A.isManager(u)) branchId = u.branch_id;
-    else if (!A.isAdmin(u)) branchId = req.body.branch_id === 'own' ? u.branch_id : null; // danışman: tüm şubeler veya kendi şubesi
-    else if (req.body.branch_id) {
+    if (A.isManager(u)) {
+      // Müdür yalnızca kendi şube(ler)ine yazar
+      const want = Number(req.body.branch_id) || u.branch_id;
+      branchId = A.inBranches(u, want) ? want : u.branch_id;
+    } else if (!A.isAdmin(u)) {
+      // Danışman: tüm şubelere ya da bağlı olduğu bir şubeye
+      const want = req.body.branch_id === 'own' ? u.branch_id : Number(req.body.branch_id) || null;
+      branchId = want && A.inBranches(u, want) ? want : null;
+    } else if (req.body.branch_id) {
       const br = (await A.branches(u.organization_id)).find((b) => b.id === Number(req.body.branch_id));
       if (!br) {
         req.session.flash = 'Şube geçersiz.';
