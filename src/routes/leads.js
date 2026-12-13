@@ -4,6 +4,8 @@ const C = require('../constants');
 const { normalizePhone } = require('../phone');
 const { requireLogin, forbid } = require('../auth');
 const A = require('../access');
+const SRC = require('../sources');
+const K = require('../kvkk');
 const { postEnrollment } = require('../feed');
 const T = require('../tasks');
 const E = require('../enrollment');
@@ -40,7 +42,10 @@ async function findDuplicate(orgId, phone, excludeLeadId) {
     `SELECT l.id, l.full_name, l.status, l.assigned_user_id, l.branch_id, u.full_name AS consultant_name, b.name AS branch_name,
             (SELECT max(occurred_at) FROM interactions i WHERE i.lead_id = l.id AND i.kind = 'note') AS last_interaction_at
        FROM leads l LEFT JOIN users u ON u.id = l.assigned_user_id LEFT JOIN branches b ON b.id = l.branch_id
-      WHERE l.organization_id = $1 AND l.phone = $2 AND l.id <> $3`,
+      WHERE l.organization_id = $1 AND l.phone = $2
+        -- Aynı aile (asıl kayıt + kardeşleri) kendi içinde mükerrer sayılmaz
+        AND COALESCE(l.sibling_of, l.id) <> COALESCE((SELECT COALESCE(x.sibling_of, x.id) FROM leads x WHERE x.id = $3), 0)
+      ORDER BY l.sibling_of NULLS FIRST, l.id LIMIT 1`,
     [orgId, phone, excludeLeadId || 0]
   );
   return rows[0] || null;
@@ -68,7 +73,61 @@ router.get('/api/phone-check', async (req, res, next) => {
       exists: true,
       message: duplicateMessage(dup, res.locals.fmtDate),
       leadId: canAccess(req.user, { ...dup, organization_id: req.user.organization_id }) ? dup.id : null,
+      // "Sahibine bildir": kayıt başkasındaysa (veya havuzdaysa) sorumluya görev düşer
+      notifyId: dup.assigned_user_id !== req.user.id ? dup.id : null,
+      canSibling: isAdmin(req.user),
     });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Mükerrer uyarısındaki "Sahibine bildir": kaydın sorumlusuna (havuzdaysa şube müdürüne) hemen görev düşer,
+// aday geçmişine sistem notu yazılır. Aynı kişi aynı aday için günde bir kez bildirebilir.
+router.post('/leads/:id/notify-owner', async (req, res, next) => {
+  const u = req.user;
+  const json = req.accepts(['html', 'json']) === 'json';
+  const done = (status, message) => (json ? res.status(status).json({ message }) : ((req.session.flash = message), res.redirect('back')));
+  try {
+    const { rows: [lead] } = await db.query(
+      `SELECT l.id, l.full_name, l.phone, l.status, l.branch_id, l.assigned_user_id, l.program_id, o.full_name AS owner_name
+         FROM leads l LEFT JOIN users o ON o.id = l.assigned_user_id AND o.status = 'active'
+        WHERE l.id = $1 AND l.organization_id = $2`, [Number(req.params.id) || 0, u.organization_id]);
+    if (!lead) return done(404, 'Kayıt bulunamadı.');
+    if (lead.assigned_user_id === u.id) return done(400, 'Bu kayıt zaten sizde.');
+    let ownerId = lead.owner_name ? lead.assigned_user_id : null;
+    if (!ownerId) {
+      const { rows } = await db.query(
+        `SELECT u.id FROM users u WHERE u.organization_id = $1 AND u.status = 'active' AND u.role = 'manager'
+            AND (u.branch_id = $2 OR EXISTS (SELECT 1 FROM user_branches ub WHERE ub.user_id = u.id AND ub.branch_id = $2))
+          ORDER BY u.id LIMIT 1`, [u.organization_id, lead.branch_id]);
+      ownerId = rows[0] ? rows[0].id : null;
+    }
+    if (!ownerId) return done(422, 'Bu kaydın bildirim alacak sorumlusu yok. Yöneticinizle görüşün.');
+    const marker = `Sahibine bildir: ${u.full_name}`;
+    const { rows: recent } = await db.query(
+      `SELECT 1 FROM interactions WHERE lead_id = $1 AND kind = 'system' AND note LIKE $2 AND occurred_at > now() - interval '1 day'`,
+      [lead.id, marker + '%']);
+    if (recent.length) return done(200, 'Bu kayıt için bugün zaten bildirim gönderdiniz.');
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, kind) VALUES ($1,$2,$3,$4,$5,'system')`,
+        [u.organization_id, lead.id, u.id, lead.status, `${marker} — aday bu numarayla tekrar iletişime geçti.`]);
+      await client.query(
+        `INSERT INTO tasks (organization_id, branch_id, assigned_user_id, created_by_user_id, lead_id, lead_name, phone, program_id, due_at, description)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now(), $9)`,
+        [u.organization_id, lead.branch_id, ownerId, u.id, lead.id, lead.full_name, lead.phone, lead.program_id,
+          `${u.full_name} bildirdi: aday bu numarayla tekrar iletişime geçti, geri arayın.`]);
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+    done(200, 'Kaydın sorumlusuna bildirildi, görevlerine eklendi.');
   } catch (e) {
     next(e);
   }
@@ -98,7 +157,7 @@ function buildLeadFilter(u, query) {
     where.push(`(${cond})`);
   }
   if (query.status && C.isStatus(query.status)) add('l.status = ?', query.status);
-  if (query.source && C.isSource(query.source)) add('l.source = ?', query.source);
+  if (query.source) add('l.source = ?', String(query.source));
   if (query.grade) add('l.grade = ?', String(query.grade));
   if (query.program) add('l.program_id = ?', Number(query.program) || 0);
   if (query.batch) add('l.import_batch_id = ?', Number(query.batch) || 0);
@@ -291,7 +350,7 @@ router.get('/leads/new', async (req, res, next) => {
   }
 });
 
-function validateLead(body) {
+function validateLead(body, sourceOk = () => true) {
   const errors = {};
   const values = {
     full_name: String(body.full_name || '').trim(),
@@ -307,14 +366,19 @@ function validateLead(body) {
     status: body.status,
     note: String(body.note || '').trim(),
     next_call_at: body.next_call_at || '',
+    kvkk_informed: body.kvkk_informed === '1',
+    kvkk_channel: body.kvkk_channel || '',
+    marketing_consent: body.marketing_consent === '1',
   };
+  if (values.kvkk_informed && !C.KVKK_CHANNELS.some((c) => c.key === values.kvkk_channel)) errors.kvkk_channel = 'Aydınlatmanın yapıldığı kanalı seçin.';
+  if (!values.kvkk_informed) values.kvkk_channel = '';
   if (!values.full_name) errors.full_name = 'Ad soyad zorunludur.';
   const phone = normalizePhone(values.phone);
   if (!values.phone) errors.phone = 'Telefon zorunludur.';
   else if (!phone) errors.phone = 'Geçerli bir telefon girin (ör. 0532 123 45 67).';
   if (values.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) errors.email = 'E-posta geçersiz.';
   if (values.grade && !C.GRADES.some((g) => g.key === values.grade)) errors.grade = 'Sınıf geçersiz.';
-  if (!C.isSource(values.source)) errors.source = 'Başvuru kaynağı seçin.';
+  if (!sourceOk(values.source)) errors.source = 'Başvuru kaynağı seçin.';
   if (body.status !== undefined && !C.isStatus(values.status)) errors.status = 'Durum seçin.';
   const next = parseLocalDateTime(values.next_call_at);
   if (next === undefined) errors.next_call_at = 'Tarih geçersiz.';
@@ -346,7 +410,7 @@ async function checkProgramFields(orgId, values, errors) {
 router.post('/leads', async (req, res, next) => {
   const u = req.user;
   try {
-    const { errors, values, phone, nextCallAt } = validateLead(req.body);
+    const { errors, values, phone, nextCallAt } = validateLead(req.body, (k) => SRC.isValid(req.sources, k));
     await checkProgramFields(u.organization_id, values, errors);
     // Kesin kayıt için kayıt bilgileri gerekir: aday önce "Yeni Kayıt" olarak açılır, sonra kayıt formuna gidilir.
     const wantsEnroll = values.status === 'enrolled';
@@ -360,9 +424,13 @@ router.post('/leads', async (req, res, next) => {
       if (!branchId) errors.branch_id = 'Şube seçin.';
     }
     let duplicate = null;
+    let siblingOf = null;
+    values.sibling_reason = String(req.body.sibling_reason || '').trim();
     if (phone && !errors.phone) {
       const dup = await findDuplicate(u.organization_id, phone);
-      if (dup) duplicate = duplicateMessage(dup, res.locals.fmtDate);
+      // Yönetici gerekçe yazarak aynı numarayla kardeş kaydı açabilir
+      if (dup && isAdmin(u) && values.sibling_reason) siblingOf = dup.id;
+      else if (dup) duplicate = duplicateMessage(dup, res.locals.fmtDate);
     }
     if (Object.keys(errors).length || duplicate) {
       return res.status(422).render('leads/new', {
@@ -382,12 +450,20 @@ router.post('/leads', async (req, res, next) => {
       const { rows } = await client.query(
         `INSERT INTO leads (organization_id, full_name, phone, email, program_id, source, status,
                             assigned_user_id, created_by_user_id, next_call_at,
-                            parent_name, grade, yks_field, enroll_type, lessons, branch_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+                            parent_name, grade, yks_field, enroll_type, lessons, branch_id, sibling_of, sibling_reason,
+                            kvkk_informed_at, kvkk_channel, marketing_consent, marketing_consent_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
+                 CASE WHEN $18 THEN now() END, $19, $20, CASE WHEN $20 THEN now() END) RETURNING id`,
         [u.organization_id, values.full_name, phone, values.email || null, values.program_id, values.source,
-          values.status, u.id, nextCallAt, ...extraParams(values), branchId]
+          values.status, u.id, nextCallAt, ...extraParams(values), branchId, siblingOf, siblingOf ? values.sibling_reason : null,
+          values.kvkk_informed, values.kvkk_channel || null, values.marketing_consent]
       );
       leadId = rows[0].id;
+      if (siblingOf) {
+        await client.query(
+          `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, kind) VALUES ($1,$2,$3,$4,$5,'system')`,
+          [u.organization_id, leadId, u.id, values.status, `Kardeş kaydı (aynı telefon, aday #${siblingOf}). Gerekçe: ${values.sibling_reason}`]);
+      }
       await client.query(
         `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, next_call_at)
          VALUES ($1,$2,$3,$4,$5,$6)`,
@@ -464,6 +540,9 @@ async function renderLead(req, res, lead, extra = {}) {
     enrollment: await E.getEnrollment(lead.id),
     E,
     branches: A.isAdmin(u) ? await A.branches(u.organization_id) : [],
+    accessLog: A.isAdmin(u) ? (await db.query(
+      `SELECT a.at, a.action, u.full_name FROM access_logs a LEFT JOIN users u ON u.id = a.user_id
+        WHERE a.lead_id = $1 ORDER BY a.at DESC LIMIT 15`, [lead.id])).rows : [],
     lead,
     interactions,
     errors: {},
@@ -475,7 +554,9 @@ async function renderLead(req, res, lead, extra = {}) {
 router.get('/leads/:id', async (req, res, next) => {
   try {
     const lead = await loadLead(req, res);
-    if (lead) await renderLead(req, res, lead);
+    if (!lead) return;
+    await K.logAccess(req, lead.id, 'view'); // KVKK erişim kaydı
+    await renderLead(req, res, lead);
   } catch (e) {
     next(e);
   }
@@ -538,6 +619,7 @@ router.get('/leads/:id/edit', async (req, res, next) => {
       values: {
         ...lead, phone: res.locals.formatPhone(lead.phone), email: lead.email || '', parent_name: lead.parent_name || '',
         grade: lead.grade || '', yks_field: lead.yks_field || '', enroll_type: lead.enroll_type || '', lessons: lead.lessons || '',
+        kvkk_informed: !!lead.kvkk_informed_at, kvkk_channel: lead.kvkk_channel || '',
       },
       errors: {},
       programs: await getPrograms(req.user.organization_id, lead.program_id),
@@ -553,7 +635,7 @@ router.post('/leads/:id/edit', async (req, res, next) => {
     const u = req.user;
     const lead = await loadLead(req, res);
     if (!lead) return;
-    const { errors, values, phone } = validateLead({ ...req.body, status: undefined, next_call_at: '' });
+    const { errors, values, phone } = validateLead({ ...req.body, status: undefined, next_call_at: '' }, (k) => SRC.isValid(req.sources, k, lead.source));
     await checkProgramFields(u.organization_id, values, errors);
     let duplicate = null;
     if (phone && !errors.phone) {
@@ -572,10 +654,20 @@ router.post('/leads/:id/edit', async (req, res, next) => {
     }
     await db.query(
       `UPDATE leads SET full_name=$1, phone=$2, email=$3, program_id=$4, source=$5,
-              parent_name=$7, grade=$8, yks_field=$9, enroll_type=$10, lessons=$11, updated_at=now()
+              parent_name=$7, grade=$8, yks_field=$9, enroll_type=$10, lessons=$11, updated_at=now(),
+              kvkk_informed_at = CASE WHEN $12 THEN COALESCE(kvkk_informed_at, now()) END, kvkk_channel = $13,
+              marketing_consent_at = CASE WHEN marketing_consent IS DISTINCT FROM $14 THEN now() ELSE marketing_consent_at END,
+              marketing_consent = $14
         WHERE id=$6`,
-      [values.full_name, phone, values.email || null, values.program_id, values.source, lead.id, ...extraParams(values)]
+      [values.full_name, phone, values.email || null, values.program_id, values.source, lead.id, ...extraParams(values),
+        values.kvkk_informed, values.kvkk_channel || null, values.marketing_consent]
     );
+    if (lead.marketing_consent !== values.marketing_consent) {
+      // İzin değişikliği ispat için geçmişe yazılır
+      await db.query(
+        `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, kind) VALUES ($1,$2,$3,$4,$5,'system')`,
+        [u.organization_id, lead.id, u.id, lead.status, values.marketing_consent ? 'Ticari ileti (SMS/e-posta) izni alındı.' : 'Ticari ileti izni geri alındı.']);
+    }
     req.session.flash = 'Aday bilgileri güncellendi.';
     res.redirect(`/leads/${lead.id}`);
   } catch (e) {

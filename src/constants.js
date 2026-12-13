@@ -42,6 +42,15 @@ const needsLessons = (k) => k === 'specific_lessons' || k === 'private_lesson';
 // Program adında "YKS" geçiyorsa YKS'ye özel alanlar açılır.
 const isYksProgram = (name) => /yks/i.test(name || '');
 
+// KVKK aydınlatmasının yapıldığı kanal
+const KVKK_CHANNELS = [
+  { key: 'face', label: 'Yüz yüze (yazılı form)' },
+  { key: 'phone', label: 'Telefon (sözlü)' },
+  { key: 'web', label: 'Web formu' },
+  { key: 'sms', label: 'SMS bağlantısı' },
+  { key: 'email', label: 'E-posta' },
+];
+
 const DEFAULT_PROGRAMS = ['YKS', 'LGS', 'Dil Kursu', 'Mesleki Eğitim'];
 
 const label = (list, key) => (list.find((x) => x.key === key) || { label: key }).label;
@@ -58,6 +67,8 @@ module.exports = {
   yksFieldLabel: (k) => label(YKS_FIELDS, k),
   enrollTypeLabel: (k) => label(ENROLL_TYPES, k),
   DEFAULT_PROGRAMS,
+  KVKK_CHANNELS,
+  kvkkChannelLabel: (k) => label(KVKK_CHANNELS, k),
   statusLabel: (k) => label(STATUSES, k),
   sourceLabel: (k) => label(SOURCES, k),
   isStatus: (k) => STATUSES.some((s) => s.key === k),

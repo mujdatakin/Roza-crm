@@ -1,0 +1,27 @@
+<%- include('../partials/header') %>
+<div class="card narrow">
+  <h1>Başvuru Kaynakları</h1>
+  <p class="muted small">Pasif kaynaklar yeni aday formunda görünmez; eski kayıtlarda ve raporlarda korunur. Kaynaklar silinmez.</p>
+  <ul class="plist">
+    <% list.forEach(s => { %>
+      <li class="<%= s.active ? '' : 'passive' %>">
+        <form method="post" action="/admin/sources/<%= s.id %>" class="inline">
+          <input type="hidden" name="_csrf" value="<%= csrf %>">
+          <input name="name" value="<%= s.name %>" required>
+          <button>Kaydet</button>
+          <span class="muted small">(<%= s.lead_count %> aday)</span>
+        </form>
+        <form method="post" action="/admin/sources/<%= s.id %>/toggle" class="inline">
+          <input type="hidden" name="_csrf" value="<%= csrf %>">
+          <button><%= s.active ? 'Pasife al' : 'Aktifleştir' %></button>
+        </form>
+      </li>
+    <% }) %>
+  </ul>
+  <form method="post" action="/admin/sources" class="inline add">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <input name="name" placeholder="Yeni kaynak (ör. Google Reklam)" required>
+    <button class="primary">Ekle</button>
+  </form>
+</div>
+<%- include('../partials/footer') %>

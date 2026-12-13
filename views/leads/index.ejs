@@ -21,7 +21,7 @@
     </select>
     <select name="source">
       <option value="">Tüm kaynaklar</option>
-      <% C.SOURCES.forEach(s => { %><option value="<%= s.key %>" <%= filters.source === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %>
+      <% sources.forEach(s => { %><option value="<%= s.key %>" <%= filters.source === s.key ? 'selected' : '' %>><%= s.name %><%= s.active ? '' : ' (pasif)' %></option><% }) %>
     </select>
     <% if (dist) { %>
     <select name="batch">

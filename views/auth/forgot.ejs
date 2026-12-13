@@ -1,0 +1,17 @@
+<%- include('../partials/header') %>
+<div class="card login">
+  <h1>Şifremi unuttum</h1>
+  <% if (done) { %>
+    <div class="flash"><%= done %></div>
+    <p><a href="/login">Girişe dön</a></p>
+  <% } else { %>
+    <p class="muted">E-posta adresinizi yazın, şifre yenileme bağlantısı gönderelim.</p>
+    <form method="post" action="/forgot">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <label>E-posta<input name="email" type="email" value="<%= email %>" required autofocus></label>
+      <button class="primary">Bağlantı gönder</button>
+    </form>
+    <p class="small" style="margin-top:12px"><a href="/login">Girişe dön</a></p>
+  <% } %>
+</div>
+<%- include('../partials/footer') %>

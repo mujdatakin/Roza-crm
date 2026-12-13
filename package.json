@@ -7,6 +7,7 @@
     "start": "node server.js",
     "seed": "node scripts/seed.js",
     "demo": "node scripts/demo.js",
+    "retention": "node scripts/retention.js",
     "test": "DATABASE_URL=${TEST_DATABASE_URL:-postgres://crm:crm@localhost:5432/crm_test} node --test --test-concurrency=1 test/*.test.js"
   },
   "keywords": [],
@@ -19,7 +20,9 @@
     "express": "^5.3.0",
     "express-session": "^1.19.0",
     "multer": "^2.5.0",
+    "nodemailer": "^10.6.6",
     "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
     "read-excel-file": "^9.3.26"
   },
   "devDependencies": {

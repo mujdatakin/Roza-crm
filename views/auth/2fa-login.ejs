@@ -1,0 +1,13 @@
+<%- include('../partials/header') %>
+<div class="card login">
+  <h1>Doğrulama kodu</h1>
+  <p class="muted">Telefonunuzdaki doğrulama uygulamasında (Google veya Microsoft Authenticator) görünen 6 haneli kodu girin.</p>
+  <% if (error) { %><div class="alert"><%= error %></div><% } %>
+  <form method="post" action="/login/2fa">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label>Kod<input name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" autocomplete="one-time-code" required autofocus></label>
+    <button class="primary">Doğrula</button>
+  </form>
+  <p class="small" style="margin-top:12px">Telefonunuz yanınızda değilse genel yöneticiden doğrulamanızı sıfırlamasını isteyin.</p>
+</div>
+<%- include('../partials/footer') %>

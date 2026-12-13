@@ -128,7 +128,7 @@ router.post('/tasks', async (req, res, next) => {
 
     const { rows: [lead] } = await db.query(
       `SELECT l.*, u.full_name AS owner_name FROM leads l LEFT JOIN users u ON u.id = l.assigned_user_id
-        WHERE l.organization_id = $1 AND l.phone = $2`,
+        WHERE l.organization_id = $1 AND l.phone = $2 AND l.sibling_of IS NULL`,
       [u.organization_id, phone]
     );
     if (!lead && !values.lead_name) return fail('Aday sistemde kayıtlı değil; ad soyad girin.');
@@ -205,7 +205,7 @@ router.post('/tasks/:id/complete', async (req, res, next) => {
       await client.query('BEGIN');
       if (!leadId) {
         const { rows: [ex] } = await client.query(
-          `SELECT id, assigned_user_id, branch_id FROM leads WHERE organization_id = $1 AND phone = $2`, [u.organization_id, task.phone]);
+          `SELECT id, assigned_user_id, branch_id FROM leads WHERE organization_id = $1 AND phone = $2 AND sibling_of IS NULL`, [u.organization_id, task.phone]);
         if (ex) {
           if (ex.assigned_user_id && ex.assigned_user_id !== task.assigned_user_id) {
             await client.query('ROLLBACK');

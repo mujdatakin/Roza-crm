@@ -32,7 +32,7 @@
     <label>Liste adı<input name="name" value="<%= values.name || batch.name %>"></label>
     <label>Başvuru kaynağı *
       <select name="source">
-        <% C.SOURCES.forEach(s => { %><option value="<%= s.key %>" <%= values.source === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %>
+        <% sources.filter(s => s.active).forEach(s => { %><option value="<%= s.key %>" <%= values.source === s.key ? 'selected' : '' %>><%= s.name %></option><% }) %>
       </select>
     </label>
     <label>Başlangıç durumu *

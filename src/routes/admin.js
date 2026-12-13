@@ -28,8 +28,10 @@ async function setUserBranches(client, userId, ids) {
 async function listUsers(orgId) {
   const { rows } = await db.query(
     `SELECT u.id, u.full_name, u.email, u.username, u.role, u.status, u.can_post_feed, u.created_at, u.branch_id,
+            u.totp_enabled, (u.locked_until > now()) AS locked,
             ${A.USER_BRANCH_IDS} AS branch_ids, ${A.USER_BRANCH_NAMES} AS branch_name,
-            (SELECT count(*) FROM leads l WHERE l.assigned_user_id = u.id)::int AS lead_count
+            (SELECT count(*) FROM leads l WHERE l.assigned_user_id = u.id)::int AS lead_count,
+            (SELECT count(*) FROM tasks t WHERE t.assigned_user_id = u.id AND t.status = 'pending')::int AS task_count
        FROM users u LEFT JOIN branches b ON b.id = u.branch_id WHERE u.organization_id = $1
       ORDER BY u.status, b.name NULLS FIRST, (u.role = 'manager') DESC, u.full_name`,
     [orgId]
@@ -108,7 +110,7 @@ router.post('/users/:id/password', async (req, res, next) => {
       req.session.flash = `Şifre en az ${MIN_PASSWORD} karakter olmalı.`;
       return res.redirect('/admin/users');
     }
-    await db.query('UPDATE users SET password_hash = $1 WHERE id = $2', [await bcrypt.hash(password, 10), target.id]);
+    await db.query('UPDATE users SET password_hash = $1, failed_logins = 0, locked_until = NULL WHERE id = $2', [await bcrypt.hash(password, 10), target.id]);
     // Şifresi sıfırlanan kişinin açık oturumlarını kapat.
     await db.query(`DELETE FROM session WHERE (sess->>'userId')::int = $1`, [target.id]);
     req.session.flash = `${target.full_name} için şifre güncellendi.`;
@@ -119,6 +121,7 @@ router.post('/users/:id/password', async (req, res, next) => {
 });
 
 // Pasife al / aktifleştir. Kullanıcılar asla silinmez (geçmiş veri korunur).
+// Üzerinde aday veya bekleyen görev olan kişi pasife alınırken devir zorunludur (kişiye ya da şube havuzuna).
 router.post('/users/:id/status', async (req, res, next) => {
   try {
     const target = await findOrgUser(req);
@@ -128,8 +131,65 @@ router.post('/users/:id/status', async (req, res, next) => {
       return res.redirect('/admin/users');
     }
     const status = req.body.status === 'passive' ? 'passive' : 'active';
-    await db.query('UPDATE users SET status = $1 WHERE id = $2', [status, target.id]);
-    req.session.flash = `${target.full_name} ${status === 'passive' ? 'pasife alındı' : 'aktifleştirildi'}.`;
+    if (status === 'active') {
+      await db.query('UPDATE users SET status = $1 WHERE id = $2', [status, target.id]);
+      req.session.flash = `${target.full_name} aktifleştirildi.`;
+      return res.redirect('/admin/users');
+    }
+    const { rows: [load] } = await db.query(
+      `SELECT (SELECT count(*) FROM leads WHERE assigned_user_id = $1)::int AS leads,
+              (SELECT count(*) FROM tasks WHERE assigned_user_id = $1 AND status = 'pending')::int AS tasks`, [target.id]);
+    let to = null;
+    if (load.leads || load.tasks) {
+      const t = String(req.body.transfer_to || '');
+      if (t !== 'pool') {
+        const { rows } = await db.query(
+          `SELECT u.id, u.full_name, u.branch_id, ${A.USER_BRANCH_IDS} AS branch_ids FROM users u
+            WHERE u.id = $1 AND u.organization_id = $2 AND u.status = 'active' AND u.id <> $3`,
+          [Number(t) || 0, req.user.organization_id, target.id]);
+        to = rows[0];
+        if (!to) {
+          req.session.flash = `${target.full_name} üzerinde ${load.leads} aday ve ${load.tasks} bekleyen görev var. Pasife almadan önce devredilecek kişiyi ya da şube havuzunu seçin.`;
+          return res.redirect('/admin/users');
+        }
+      }
+    }
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows: leads } = await client.query(
+        'SELECT id, status, branch_id FROM leads WHERE assigned_user_id = $1 ORDER BY id FOR UPDATE', [target.id]);
+      if (leads.length) {
+        const note = to
+          ? `Devir: ${target.full_name} pasife alındı, aday ${to.full_name} danışmanına devredildi.`
+          : `Devir: ${target.full_name} pasife alındı, aday şube havuzuna alındı.`;
+        await client.query(
+          `UPDATE leads l SET assigned_user_id = $1, branch_id = t.bid, updated_at = now()
+             FROM unnest($2::int[], $3::int[]) AS t(id, bid) WHERE l.id = t.id`,
+          [to ? to.id : null, leads.map((l) => l.id), leads.map((l) => (to ? A.targetBranch(to, l.branch_id) : l.branch_id))]);
+        await client.query(
+          `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, kind)
+           SELECT $1, t.id, $2, t.status, $3, 'system' FROM unnest($4::int[], $5::text[]) AS t(id, status)`,
+          [req.user.organization_id, req.user.id, note, leads.map((l) => l.id), leads.map((l) => l.status)]);
+      }
+      if (to) {
+        await client.query(
+          `UPDATE tasks t SET assigned_user_id = $1,
+                  branch_id = COALESCE((SELECT l.branch_id FROM leads l WHERE l.id = t.lead_id), t.branch_id)
+            WHERE t.assigned_user_id = $2 AND t.status = 'pending'`, [to.id, target.id]);
+      } else {
+        await client.query(`UPDATE tasks SET status = 'cancelled' WHERE assigned_user_id = $1 AND status = 'pending'`, [target.id]);
+      }
+      await client.query(`UPDATE users SET status = 'passive' WHERE id = $1`, [target.id]);
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+    req.session.flash = `${target.full_name} pasife alındı.` +
+      (load.leads || load.tasks ? ` ${load.leads} aday ve ${load.tasks} görev ${to ? to.full_name + ' kişisine devredildi' : 'şube havuzuna alındı (görevler iptal)'}.` : '');
     res.redirect('/admin/users');
   } catch (e) {
     next(e);
@@ -165,6 +225,22 @@ router.post('/users/:id/role', async (req, res, next) => {
     }
     const names = ids.map((id) => branches.find((b) => b.id === id).name).join(', ');
     req.session.flash = `${target.full_name}: ${A.roleLabel(role)}${names ? ' · ' + names : ''}.`;
+    res.redirect('/admin/users');
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Telefonunu kaybeden kişinin iki adımlı doğrulamasını sıfırla ve kilidi aç
+router.post('/users/:id/security-reset', async (req, res, next) => {
+  try {
+    const target = await findOrgUser(req);
+    if (!target) return res.status(404).render('error', { title: 'Bulunamadı', message: 'Kullanıcı bulunamadı.' });
+    await db.query(
+      `UPDATE users SET totp_enabled = false, totp_secret = NULL, totp_last_step = NULL, failed_logins = 0, locked_until = NULL WHERE id = $1`,
+      [target.id]);
+    await db.query(`DELETE FROM session WHERE (sess->>'userId')::int = $1`, [target.id]);
+    req.session.flash = `${target.full_name}: kilit açıldı, iki adımlı doğrulama sıfırlandı (bir sonraki girişte yeniden kurulur).`;
     res.redirect('/admin/users');
   } catch (e) {
     next(e);
@@ -301,6 +377,72 @@ router.post('/programs/:id/toggle', async (req, res, next) => {
       req.user.organization_id,
     ]);
     res.redirect('/admin/programs');
+  } catch (e) {
+    next(e);
+  }
+});
+
+// Başvuru kaynakları (pasife alınır, silinmez; adı değiştirilebilir)
+router.get('/sources', async (req, res, next) => {
+  try {
+    const { rows } = await db.query(
+      `SELECT s.*, (SELECT count(*) FROM leads l WHERE l.organization_id = s.organization_id AND l.source = s.key)::int AS lead_count
+         FROM sources s WHERE s.organization_id = $1 ORDER BY s.active DESC, s.sort, s.id`,
+      [req.user.organization_id]);
+    res.render('admin/sources', { title: 'Başvuru Kaynakları', list: rows });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/sources', async (req, res, next) => {
+  try {
+    const name = String(req.body.name || '').trim();
+    if (!name) {
+      req.session.flash = 'Kaynak adı boş olamaz.';
+      return res.redirect('/admin/sources');
+    }
+    const orgId = req.user.organization_id;
+    const { rows: [m] } = await db.query('SELECT COALESCE(max(sort), 0) + 10 AS sort FROM sources WHERE organization_id = $1', [orgId]);
+    try {
+      await db.query(
+        `INSERT INTO sources (organization_id, key, name, sort) VALUES ($1, 'k' || substr(md5(random()::text), 1, 10), $2, $3)`,
+        [orgId, name, m.sort]);
+      req.session.flash = `${name} eklendi.`;
+    } catch (err) {
+      if (err.code !== '23505') throw err;
+      req.session.flash = 'Bu kaynak zaten var.';
+    }
+    res.redirect('/admin/sources');
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/sources/:id', async (req, res, next) => {
+  try {
+    const name = String(req.body.name || '').trim();
+    if (!name) {
+      req.session.flash = 'Kaynak adı boş olamaz.';
+      return res.redirect('/admin/sources');
+    }
+    try {
+      await db.query('UPDATE sources SET name = $1 WHERE id = $2 AND organization_id = $3', [name, Number(req.params.id) || 0, req.user.organization_id]);
+      req.session.flash = 'Kaynak güncellendi.';
+    } catch (err) {
+      if (err.code !== '23505') throw err;
+      req.session.flash = 'Bu isimde başka bir kaynak var.';
+    }
+    res.redirect('/admin/sources');
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/sources/:id/toggle', async (req, res, next) => {
+  try {
+    await db.query('UPDATE sources SET active = NOT active WHERE id = $1 AND organization_id = $2', [Number(req.params.id) || 0, req.user.organization_id]);
+    res.redirect('/admin/sources');
   } catch (e) {
     next(e);
   }

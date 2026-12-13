@@ -1,4 +1,4 @@
-# Roza CRM — Faz 1 çekirdek (v0.10)
+# Roza CRM — Faz 1 çekirdek (v0.11)
 
 Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Express + PostgreSQL, sunucu taraflı sayfalar (EJS).
 
@@ -40,8 +40,15 @@ Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Expres
   taksit sayısı (en çok 36), ilk taksit tarihi, ödeme yöntemi, sözleşme no. Taksit planı otomatik ve canlı hesaplanır
   (kuruş farkı son taksitte). Aday sayfasında kayıt özeti ve ödeme planı. Tutarlar haber akışında görünmez.
 
+## v0.11: onaylanan kararlar (açık sorular ve KVKK dokümanı)
+- **Devir (A1):** Üzerinde aday veya bekleyen görev olan kişi, devredilecek kişi ya da şube havuzu seçilmeden pasife alınamaz. Her devir aday geçmişine sistem notu olarak yazılır.
+- **Mükerrer (A2):** Uyarıda danışman, şube, son görüşme ve durum görünür. "Sahibine bildir" düğmesi kaydın sorumlusuna (havuzdaysa şube müdürüne) hemen görev açar (kişi başı günde bir). Genel yönetici gerekçe yazarak aynı numarayla **kardeş kaydı** açabilir.
+- **Kaynaklar (A3):** Yönetici > Kaynaklar: ekle, adını değiştir, pasife al (silinmez). Durum listesi sabittir.
+- **Giriş güvenliği (A5):** 5 hatalı denemede 15 dakika kilit (yönetici açabilir). "Şifremi unuttum": 30 dakika geçerli, tek kullanımlık e-posta bağlantısı (`SMTP_URL`, `MAIL_FROM`, `BASE_URL`; SMTP yoksa bağlantı sunucu günlüğüne yazılır). İki adımlı doğrulama (Google/Microsoft Authenticator, QR ile kurulum): herkes açabilir; canlıda (`NODE_ENV=production`) genel yönetici için zorunlu (`REQUIRE_ADMIN_2FA=0/1` ile değiştirilebilir). Telefonunu kaybedenin doğrulamasını yönetici sıfırlar. Pasif kullanıcının oturumu anında düşer.
+- **KVKK:** Aday formunda aydınlatma (tarih otomatik, kanal zorunlu) ve ticari ileti izni; izin değişikliği geçmişe yazılır. Not alanlarında özel nitelikli veri uyarısı. Aday sayfası her açılışta erişim kaydına yazılır; yönetici "KVKK işlemleri" bölümünde kimin baktığını görür, ilgili kişi verisini JSON indirir ve adayı anonimleştirir. `npm run retention` (günde bir, cron): kesin kayıt olmayan ve 2 yıldır (`RETENTION_YEARS`) hareketsiz adaylar anonimleşir. Sunucu Türkiye'de barındırılmalı.
+
 ## Henüz yok (sonraki adımlar)
-Taksit tahsilatı (ödendi işaretleme, geciken ödemeler), gelişmiş arama (tarih aralığı), yönetici dashboard'u, SMS.
+Taksit tahsilatı (ödendi işaretleme, geciken ödemeler), gelişmiş arama (tarih aralığı), yönetici dashboard'u (dönüşüm oranı: dönemde atanan yeni adaylardan kesin kayda dönenler, A6), SMS.
 
 ## Kurulum
 ```bash
@@ -54,7 +61,7 @@ npm start   # http://localhost:3000
 ```
 Canlıda `NODE_ENV=production` verin (çerez yalnızca HTTPS'te gönderilir).
 
-Deneme verisi (13 örnek şube, örnek kullanıcılar, şifre `demo12345`): `npm run demo`. Şube adları örnektir.
+Deneme verisi (Roza'nın 13 birimi, örnek kullanıcılar ve adaylar, şifre `demo12345`): `npm run demo`.
 
 ## Test
 ```bash

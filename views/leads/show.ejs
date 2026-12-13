@@ -9,10 +9,13 @@
       <dt>Veli</dt><dd><%= lead.parent_name || '—' %></dd>
       <dt>Sınıf</dt><dd><%= lead.grade ? C.gradeLabel(lead.grade) : '—' %></dd>
       <dt>Telefon</dt><dd><a href="tel:+<%= lead.phone %>"><%= formatPhone(lead.phone) %></a></dd>
+      <dt>KVKK</dt><dd><%= lead.kvkk_informed_at ? 'Aydınlatma: ' + fmtDate(lead.kvkk_informed_at) + ' · ' + C.kvkkChannelLabel(lead.kvkk_channel) : 'Aydınlatma kaydı yok' %><br>
+        Ticari ileti izni: <%= lead.marketing_consent ? 'Var (' + fmtDate(lead.marketing_consent_at) + ')' : 'Yok' %></dd>
+      <% if (lead.sibling_of) { %><dt>Kardeş kaydı</dt><dd>Aynı numara: <a href="/leads/<%= lead.sibling_of %>">aday #<%= lead.sibling_of %></a> · <%= lead.sibling_reason %></dd><% } %>
       <dt>E-posta</dt><dd><%= lead.email || '—' %></dd>
       <dt>Program</dt><dd><%= lead.program_name || '—' %><%= lead.yks_field ? ' · ' + C.yksFieldLabel(lead.yks_field) : '' %></dd>
       <dt>Program türü</dt><dd><%= lead.enroll_type ? C.enrollTypeLabel(lead.enroll_type) : '—' %><%= lead.lessons ? ' (' + lead.lessons + ')' : '' %></dd>
-      <dt>Kaynak</dt><dd><%= C.sourceLabel(lead.source) %></dd>
+      <dt>Kaynak</dt><dd><%= sourceLabel(lead.source) %></dd>
       <dt>Şube</dt><dd><%= lead.branch_name || '—' %></dd>
       <dt>Danışman</dt><dd><% if (lead.consultant_name) { %><%= lead.consultant_name %><%= lead.consultant_status === 'passive' ? ' (pasif)' : '' %><% } else { %><span class="badge s-call_again">Atanmamış (şube havuzu)</span><% } %></dd>
       <dt>Sonraki arama</dt><dd><%= lead.next_call_at ? fmtDate(lead.next_call_at) : '—' %></dd>
@@ -44,6 +47,27 @@
       <button>Ata</button>
     </form>
     <% } %>
+    <% if (user.role === 'admin') { %>
+    <details class="kvkk-admin">
+      <summary>KVKK işlemleri ve erişim kaydı</summary>
+      <% if (!lead.anonymized_at) { %>
+      <p><a class="button" href="/leads/<%= lead.id %>/kvkk-export">İlgili kişi verisini indir (JSON)</a></p>
+      <form method="post" action="/leads/<%= lead.id %>/anonymize">
+        <input type="hidden" name="_csrf" value="<%= csrf %>">
+        <label class="chk"><input type="checkbox" name="confirm" value="1" required> Kişisel veriler kalıcı olarak silinecek, geri alınamaz.</label>
+        <button class="danger">Anonimleştir</button>
+      </form>
+      <% } else { %>
+      <p class="muted">Anonimleştirildi: <%= fmtDate(lead.anonymized_at) %></p>
+      <% } %>
+      <table class="list small">
+        <thead><tr><th>Zaman</th><th>Kişi</th><th>İşlem</th></tr></thead>
+        <tbody>
+        <% accessLog.forEach(a => { %><tr><td><%= fmtDate(a.at) %></td><td><%= a.full_name || '—' %></td><td><%= ({ view: 'Görüntüleme', export: 'Dışa aktarma', anonymize: 'Anonimleştirme' })[a.action] || a.action %></td></tr><% }) %>
+        </tbody>
+      </table>
+    </details>
+    <% } %>
   </section>
 
   <section class="card">
@@ -57,6 +81,7 @@
       </label>
       <% if (errors.status) { %><div class="err"><%= errors.status %></div><% } %>
       <label>Not *<textarea name="note" rows="3" required><%= values.note %></textarea></label>
+<div class="muted small kvkk-note">⚠ Nota sağlık, din, engellilik, ceza gibi özel nitelikli kişisel veri yazmayın.</div>
       <% if (errors.note) { %><div class="err"><%= errors.note %></div><% } %>
       <label>Sonraki hatırlatma<input type="datetime-local" name="next_call_at" value="<%= values.next_call_at %>"></label>
       <% if (errors.next_call_at) { %><div class="err"><%= errors.next_call_at %></div><% } %>

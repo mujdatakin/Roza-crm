@@ -164,13 +164,22 @@ test('yönetici kullanıcı ekler, pasife alır; pasif kullanıcı giriş yapama
 
   const { rows } = await db.query(`SELECT id FROM users WHERE email = 'can@a.test'`);
   csrf = await csrfOf(admin, '/admin/users');
+  // Üzerinde aday varken devir seçilmeden pasife alınamaz
   await admin.post(`/admin/users/${rows[0].id}/status`).type('form').send({ _csrf: csrf, status: 'passive' }).expect(302);
+  assert.strictEqual((await db.query('SELECT status FROM users WHERE id = $1', [rows[0].id])).rows[0].status, 'active');
+  assert.match((await admin.get('/admin/users')).text, /Devret: 1 aday/);
+  csrf = await csrfOf(admin, '/admin/users');
+  await admin.post(`/admin/users/${rows[0].id}/status`).type('form').send({ _csrf: csrf, status: 'passive', transfer_to: 'pool' }).expect(302);
 
   assert.strictEqual((await can.get('/leads')).status, 302); // açık oturum düştü
   assert.strictEqual((await agentFor('can@a.test', 'sifre1234')).loginStatus, 403);
-  // Kullanıcı ve kayıtları silinmedi
-  const left = await db.query(`SELECT u.status, count(l.id)::int AS n FROM users u LEFT JOIN leads l ON l.assigned_user_id = u.id WHERE u.id = $1 GROUP BY u.status`, [rows[0].id]);
-  assert.deepStrictEqual(left.rows[0], { status: 'passive', n: 1 });
+  // Kullanıcı silinmedi; adayı havuza geçti ve devir geçmişe yazıldı
+  assert.strictEqual((await db.query('SELECT status FROM users WHERE id = $1', [rows[0].id])).rows[0].status, 'passive');
+  const { rows: [moved] } = await db.query(
+    `SELECT l.assigned_user_id, (SELECT note FROM interactions i WHERE i.lead_id = l.id AND kind = 'system' ORDER BY id DESC LIMIT 1) AS note
+       FROM leads l WHERE l.phone = '905051234567'`);
+  assert.strictEqual(moved.assigned_user_id, null);
+  assert.match(moved.note, /Devir: Can Yeni pasife alındı, aday şube havuzuna alındı/);
 
   // Şifre sıfırlama
   csrf = await csrfOf(admin, '/admin/users');

@@ -5,7 +5,7 @@
     <h1><%= batch.name %></h1>
     <a class="button primary" href="/leads?batch=<%= batch.id %>">Bu listedeki adayları gör</a>
   </div>
-  <p class="muted small"><%= batch.branch_name ? batch.branch_name + ' · ' : '' %><%= batch.file_name %> · <%= fmtDate(batch.processed_at) %> · <%= batch.creator_name %> · Kaynak: <%= C.sourceLabel(r.source) %></p>
+  <p class="muted small"><%= batch.branch_name ? batch.branch_name + ' · ' : '' %><%= batch.file_name %> · <%= fmtDate(batch.processed_at) %> · <%= batch.creator_name %> · Kaynak: <%= sourceLabel(r.source) %></p>
   <div class="stats">
     <div><strong><%= batch.total_count %></strong><span>Satır</span></div>
     <div class="ok"><strong><%= batch.created_count %></strong><span>Yeni aday</span></div>

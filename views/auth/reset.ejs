@@ -1,0 +1,16 @@
+<%- include('../partials/header') %>
+<div class="card login">
+  <h1>Yeni şifre</h1>
+  <% if (error) { %><div class="alert"><%= error %></div><% } %>
+  <% if (valid) { %>
+  <form method="post" action="/reset/<%= token %>">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label>Yeni şifre (en az 8 karakter)<input name="password" type="password" minlength="8" autocomplete="new-password" required autofocus></label>
+    <label>Yeni şifre (tekrar)<input name="password2" type="password" minlength="8" autocomplete="new-password" required></label>
+    <button class="primary">Şifreyi kaydet</button>
+  </form>
+  <% } else { %>
+    <p><a href="/forgot">Yeni bağlantı iste</a></p>
+  <% } %>
+</div>
+<%- include('../partials/footer') %>

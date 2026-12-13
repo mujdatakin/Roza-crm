@@ -229,3 +229,54 @@ CREATE TABLE IF NOT EXISTS user_branches (
 );
 INSERT INTO user_branches (user_id, branch_id)
   SELECT id, branch_id FROM users WHERE branch_id IS NOT NULL ON CONFLICT DO NOTHING;
+
+-- v0.11: kardeş kaydı (yönetici gerekçeyle aynı numarayla ikinci aday açabilir)
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS sibling_of INTEGER REFERENCES leads(id);
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS sibling_reason TEXT;
+ALTER TABLE leads DROP CONSTRAINT IF EXISTS leads_organization_id_phone_key;
+CREATE UNIQUE INDEX IF NOT EXISTS leads_org_phone_primary_uq ON leads (organization_id, phone) WHERE sibling_of IS NULL;
+
+-- v0.11: giriş güvenliği — hatalı deneme kilidi, şifre sıfırlama bağlantısı, iki adımlı doğrulama (TOTP)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_logins INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step BIGINT;
+CREATE TABLE IF NOT EXISTS password_resets (
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  token_hash  TEXT NOT NULL UNIQUE,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  used_at     TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- v0.11: başvuru kaynakları tabloda (yönetici düzenler, pasife alır, silinmez)
+CREATE TABLE IF NOT EXISTS sources (
+  id              SERIAL PRIMARY KEY,
+  organization_id INTEGER NOT NULL REFERENCES organizations(id),
+  key             TEXT NOT NULL,
+  name            TEXT NOT NULL,
+  active          BOOLEAN NOT NULL DEFAULT true,
+  sort            INTEGER NOT NULL DEFAULT 100,
+  UNIQUE (organization_id, key)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sources_org_name_uq ON sources (organization_id, lower(name));
+
+-- v0.11: KVKK — aydınlatma kaydı, ticari ileti izni, anonimleştirme, erişim kaydı
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS kvkk_informed_at TIMESTAMPTZ;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS kvkk_channel TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS marketing_consent BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS marketing_consent_at TIMESTAMPTZ;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS anonymized_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS access_logs (
+  id              BIGSERIAL PRIMARY KEY,
+  organization_id INTEGER NOT NULL REFERENCES organizations(id),
+  user_id         INTEGER REFERENCES users(id),
+  lead_id         INTEGER REFERENCES leads(id),
+  action          TEXT NOT NULL,          -- view | export | anonymize | list_export
+  ip              TEXT,
+  at              TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS access_logs_lead_idx ON access_logs (lead_id, at DESC);
+CREATE INDEX IF NOT EXISTS access_logs_user_idx ON access_logs (user_id, at DESC);

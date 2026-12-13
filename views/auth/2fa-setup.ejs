@@ -1,0 +1,31 @@
+<%- include('../partials/header') %>
+<div class="card narrow">
+  <h1>İki adımlı doğrulama</h1>
+  <% if (enabled) { %>
+    <p>İki adımlı doğrulama <strong>açık</strong>. Girişte şifrenizden sonra telefonunuzdaki uygulamanın kodu istenir.</p>
+    <% if (!required) { %>
+    <form method="post" action="/account/2fa/disable" class="inline">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <input name="code" inputmode="numeric" placeholder="Güncel kod" required>
+      <button class="danger">Kapat</button>
+    </form>
+    <% } else { %>
+      <p class="muted small">Genel yönetici hesaplarında zorunludur, kapatılamaz.</p>
+    <% } %>
+  <% } else { %>
+    <% if (required) { %><div class="alert">Genel yönetici hesabı için iki adımlı doğrulama zorunludur. Devam etmek için kurulumu tamamlayın.</div><% } %>
+    <ol>
+      <li>Telefonunuza Google Authenticator veya Microsoft Authenticator uygulamasını kurun.</li>
+      <li>Uygulamada "QR kod tara" deyip aşağıdaki kodu okutun.</li>
+      <li>Uygulamada görünen 6 haneli kodu yazıp onaylayın.</li>
+    </ol>
+    <p><img src="<%= qr %>" alt="QR kod" width="200" height="200"></p>
+    <p class="muted small">QR okutamıyorsanız anahtarı elle girin: <code><%= secret.match(/.{1,4}/g).join(' ') %></code></p>
+    <form method="post" action="/account/2fa">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <label>Uygulamadaki kod<input name="code" inputmode="numeric" autocomplete="one-time-code" required></label>
+      <button class="primary">Onayla ve aç</button>
+    </form>
+  <% } %>
+</div>
+<%- include('../partials/footer') %>

@@ -4,6 +4,13 @@
   <form method="post" action="/leads" id="lead-form">
     <input type="hidden" name="_csrf" value="<%= csrf %>">
     <%- include('_fields') %>
+    <% if (user.role === 'admin') { %>
+    <div id="sibling-box" class="<%= values.sibling_reason ? '' : 'hidden' %>">
+      <label>Kardeş kaydı olarak aç — gerekçe (yalnızca genel yönetici)
+        <textarea name="sibling_reason" rows="2" placeholder="Ör. Aynı velinin ikinci çocuğu"><%= values.sibling_reason || '' %></textarea>
+      </label>
+    </div>
+    <% } %>
     <% if (branches.length) { %>
       <label>Şube *
         <select name="branch_id" required>
@@ -19,6 +26,7 @@
       </select>
     </label>
     <label>Görüşme Notu<textarea name="note" rows="3"><%= values.note || '' %></textarea></label>
+<div class="muted small kvkk-note">⚠ Nota sağlık, din, engellilik, ceza gibi özel nitelikli kişisel veri yazmayın.</div>
     <label>Sonraki Hatırlatma<input name="next_call_at" type="datetime-local" value="<%= values.next_call_at || '' %>"></label>
     <% if (errors.next_call_at) { %><div class="err"><%= errors.next_call_at %></div><% } %>
     <button class="primary" id="save-btn">Kaydet</button>

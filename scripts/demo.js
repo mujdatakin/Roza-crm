@@ -1,15 +1,15 @@
-// Demo verisi (sadece geliştirme/deneme için). Şube adları ÖRNEKTİR, gerçek adlarla değiştirilmeli.
+// Demo verisi (sadece geliştirme/deneme için). Şube adları Roza'nın gerçek 13 birimi; kullanıcılar ve adaylar örnektir.
 // Kullanım: npm run demo   (şifre: demo12345)
 const bcrypt = require('bcryptjs');
 const db = require('../src/db');
 const { seed } = require('./seed');
 
 const BRANCHES = [
-  ['İstanbul', 'dershane', ['Kadıköy', 'Ataşehir', 'Üsküdar', 'Bakırköy', 'Beylikdüzü', 'Pendik', 'Maltepe']],
-  ['İstanbul', 'okul', ['İstanbul Okulu']],
-  ['Balıkesir', 'dershane', ['Balıkesir Merkez', 'Bandırma']],
-  ['Balıkesir', 'okul', ['Balıkesir Okulu', 'Edremit Okulu']],
-  ['İzmir', 'okul', ['İzmir Okulu']],
+  ['İstanbul', 'dershane', ['Çukurçeşme', 'Beşyüzevler', 'Sultangazi', 'Gaziosmanpaşa', 'Loca', 'Göktürk', 'Bayrampaşa']],
+  ['İstanbul', 'okul', ['Açı Anadolu Lisesi']],
+  ['Balıkesir', 'dershane', ['Bandırma Çözüm Kurs', 'Paşakonak Çözüm Kurs']],
+  ['Balıkesir', 'okul', ['Gönen Doğa Koleji', 'Bandırma Doğa Koleji']],
+  ['İzmir', 'okul', ['Aliağa Fen Bilimleri Koleji']],
 ];
 
 async function demo() {
@@ -27,10 +27,10 @@ async function demo() {
   await db.query(`UPDATE branches SET city = 'İstanbul', type = 'dershane' WHERE organization_id = $1 AND name = 'Merkez'`, [orgId]);
   const h = await bcrypt.hash('demo12345', 10);
   const people = [
-    ['mudur@roza.test', 'Selin Yılmaz', 'manager', ['Kadıköy', 'Ataşehir']],
-    ['deniz@roza.test', 'Deniz Kaya', 'consultant', ['Kadıköy']],
-    ['ebru@roza.test', 'Ebru Demir', 'consultant', ['Kadıköy', 'Ataşehir']],
-    ['bal@roza.test', 'Murat Çelik', 'manager', ['Balıkesir Merkez', 'Bandırma', 'Balıkesir Okulu', 'Edremit Okulu']],
+    ['mudur@roza.test', 'Selin Yılmaz', 'manager', ['Çukurçeşme', 'Beşyüzevler']],
+    ['deniz@roza.test', 'Deniz Kaya', 'consultant', ['Çukurçeşme']],
+    ['ebru@roza.test', 'Ebru Demir', 'consultant', ['Çukurçeşme', 'Beşyüzevler']],
+    ['bal@roza.test', 'Murat Çelik', 'manager', ['Bandırma Çözüm Kurs', 'Paşakonak Çözüm Kurs', 'Gönen Doğa Koleji', 'Bandırma Doğa Koleji']],
   ];
   const uid = {};
   for (const [email, name, role, bs] of people) {
@@ -44,11 +44,11 @@ async function demo() {
     for (const id of ids) await db.query('INSERT INTO user_branches VALUES ($1,$2) ON CONFLICT DO NOTHING', [rows[0].id, id]);
   }
   const leads = [
-    ['Ali Vural', '05321110001', 'deniz@roza.test', 'Kadıköy', 'new'],
-    ['Zeynep Er', '05321110002', 'ebru@roza.test', 'Ataşehir', 'call_again'],
-    ['Mert Şahin', '05321110003', 'ebru@roza.test', 'Kadıköy', 'appointment'],
-    ['Elif Koç', '05321110004', null, 'Ataşehir', 'new'],
-    ['Can Arslan', '05321110005', null, 'Bandırma', 'new'],
+    ['Ali Vural', '05321110001', 'deniz@roza.test', 'Çukurçeşme', 'new'],
+    ['Zeynep Er', '05321110002', 'ebru@roza.test', 'Beşyüzevler', 'call_again'],
+    ['Mert Şahin', '05321110003', 'ebru@roza.test', 'Çukurçeşme', 'appointment'],
+    ['Elif Koç', '05321110004', null, 'Beşyüzevler', 'new'],
+    ['Can Arslan', '05321110005', null, 'Bandırma Çözüm Kurs', 'new'],
   ];
   for (const [name, phone, owner, b, status] of leads) {
     await db.query(

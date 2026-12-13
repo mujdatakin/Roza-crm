@@ -5,6 +5,7 @@ const multer = require('multer');
 const db = require('../db');
 const C = require('../constants');
 const A = require('../access');
+const SRC = require('../sources');
 const im = require('../importer');
 const { requireDistributor } = require('../auth');
 
@@ -144,7 +145,7 @@ router.post('/:id', async (req, res, next) => {
     const users = await A.assignableUsers(u);
     const values = {
       name: String(req.body.name || '').trim() || batch.name,
-      source: C.isSource(req.body.source) ? req.body.source : null,
+      source: SRC.isValid(req.sources, req.body.source) ? req.body.source : null,
       status: C.isStatus(req.body.status) && req.body.status !== 'enrolled' ? req.body.status : null, // kesin kayıt toplu yapılamaz
       program_id: Number(req.body.program_id) || null,
       dist: req.body.dist === 'equal' ? 'equal' : 'pool',
@@ -198,7 +199,7 @@ router.post('/:id', async (req, res, next) => {
       const { rows: existing } = await client.query(
         `SELECT l.id, l.phone, l.status, l.branch_id, u.full_name AS consultant_name, br.name AS branch_name
            FROM leads l LEFT JOIN users u ON u.id = l.assigned_user_id LEFT JOIN branches br ON br.id = l.branch_id
-          WHERE l.organization_id = $1 AND l.phone = ANY($2)`,
+          WHERE l.organization_id = $1 AND l.phone = ANY($2) AND l.sibling_of IS NULL`,
         [u.organization_id, unique.map((c) => c.phone)]
       );
       const existingByPhone = new Map(existing.map((e) => [e.phone, e]));
@@ -228,7 +229,7 @@ router.post('/:id', async (req, res, next) => {
            SELECT $1, t.full_name, t.phone, t.email, t.program_id, $2, $3, t.assigned, $4, t.parent_name, t.grade, t.yks_field, t.extra, $5, t.branch_id
              FROM unnest($6::text[], $7::text[], $8::text[], $9::int[], $10::int[], $11::text[], $12::text[], $13::text[], $14::jsonb[], $15::int[])
                   AS t(full_name, phone, email, program_id, assigned, parent_name, grade, yks_field, extra, branch_id)
-           ON CONFLICT (organization_id, phone) DO NOTHING
+           ON CONFLICT (organization_id, phone) WHERE sibling_of IS NULL DO NOTHING
            RETURNING id, phone, assigned_user_id, branch_id`,
           [u.organization_id, values.source, values.status, u.id, batch.id,
             part.map((c) => c.full_name), part.map((c) => c.phone), part.map((c) => c.email), part.map((c) => c.program_id),

@@ -56,6 +56,7 @@
     <label>Kayıt notu (sözleşme detayı vb.)<textarea name="notes" rows="2"><%= values.notes %></textarea></label>
     <% if (!existing) { %>
     <label>Görüşme notu<textarea name="note" rows="2" placeholder="Bu not görüşme geçmişine yazılır"><%= values.note %></textarea></label>
+<div class="muted small kvkk-note">⚠ Nota sağlık, din, engellilik, ceza gibi özel nitelikli kişisel veri yazmayın.</div>
     <% } %>
     <div class="actions">
       <a href="/leads/<%= lead.id %>">Vazgeç</a>

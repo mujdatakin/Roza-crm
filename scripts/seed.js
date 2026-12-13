@@ -18,6 +18,7 @@ async function seed({ orgName, orgSlug, adminName, adminEmail, adminPassword }) 
   await db.query(
     `INSERT INTO branches (organization_id, name) SELECT $1, 'Merkez'
       WHERE NOT EXISTS (SELECT 1 FROM branches WHERE organization_id = $1)`, [orgId]);
+  await require('../src/sources').ensureDefaults(orgId);
   const exists = await db.query('SELECT id FROM users WHERE lower(email) = lower($1)', [adminEmail]);
   if (!exists.rowCount) {
     await db.query(

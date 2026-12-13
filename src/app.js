@@ -7,6 +7,8 @@ const db = require('./db');
 const C = require('./constants');
 const { formatPhone } = require('./phone');
 const A = require('./access');
+const S = require('./security');
+const SRC = require('./sources');
 
 function createApp() {
   const app = express();
@@ -40,7 +42,7 @@ function createApp() {
       req.user = null;
       if (req.session.userId) {
         const { rows } = await db.query(
-          `SELECT u.id, u.organization_id, u.branch_id, u.full_name, u.email, u.role, u.status, u.can_post_feed,
+          `SELECT u.id, u.organization_id, u.branch_id, u.full_name, u.email, u.role, u.status, u.can_post_feed, u.totp_enabled,
                   o.name AS org_name, ${A.USER_BRANCH_NAMES} AS branch_name, ${A.USER_BRANCH_IDS} AS branch_ids
              FROM users u JOIN organizations o ON o.id = u.organization_id
              LEFT JOIN branches b ON b.id = u.branch_id
@@ -50,6 +52,11 @@ function createApp() {
         const u = rows[0];
         if (u && u.status === 'active') req.user = u;
         else req.session.userId = null;
+      }
+      // Canlıda genel yönetici iki adımlı doğrulamayı açmadan başka sayfaya geçemez
+      if (req.user && req.user.role === 'admin' && !req.user.totp_enabled && S.adminTwoFactorRequired()
+          && !['/account/2fa', '/logout'].includes(req.path)) {
+        return res.redirect('/account/2fa');
       }
       next();
     } catch (e) {
@@ -66,6 +73,19 @@ function createApp() {
       if (token !== req.session.csrf) return res.status(403).send('Geçersiz form anahtarı. Sayfayı yenileyip tekrar deneyin.');
     }
     next();
+  });
+
+  app.use((req, res, next) => {
+    req.sources = [];
+    res.locals.sources = [];
+    res.locals.sourceLabel = (k) => k;
+    if (!req.user) return next();
+    SRC.list(req.user.organization_id).then((list) => {
+      req.sources = list;
+      res.locals.sources = list;
+      res.locals.sourceLabel = SRC.labelOf(list);
+      next();
+    }, next);
   });
 
   app.use((req, res, next) => {
@@ -93,6 +113,7 @@ function createApp() {
   app.use(require('./routes/feed'));
   app.use(require('./routes/tasks'));
   app.use(require('./routes/enrollments'));
+  app.use(require('./routes/kvkk'));
   app.use('/admin', require('./routes/admin'));
   app.use('/imports', require('./routes/imports'));
 

@@ -36,7 +36,7 @@
   </table>
   <form method="post" action="/admin/branches" class="inline add" style="margin-top:14px">
     <input type="hidden" name="_csrf" value="<%= csrf %>">
-    <input name="name" placeholder="Yeni şube adı (ör. Kadıköy)" required>
+    <input name="name" placeholder="Yeni şube adı (ör. Bayrampaşa)" required>
     <input name="city" placeholder="İl (ör. İstanbul)">
     <select name="type"><option value="">— Tür —</option><% A.BRANCH_TYPES.forEach(t => { %><option value="<%= t.key %>"><%= t.label %></option><% }) %></select>
     <button class="primary">Ekle</button>

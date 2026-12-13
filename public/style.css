@@ -169,3 +169,11 @@ a.enroll-btn{background:#12b76a;border-color:#12b76a;color:#fff;font-weight:600;
 .branch-checks .chk { display: inline-flex; align-items: center; gap: 4px; font-weight: normal; margin: 0; }
 .branch-checks .chk input { width: auto; margin: 0; }
 .branch-checks-box { border: 1px solid #ddd; border-radius: 6px; padding: 6px 10px; margin: 10px 0; }
+
+/* v0.11: onay kutuları ve KVKK alanı */
+label.chk { display: flex; flex-direction: row; align-items: center; gap: 8px; font-weight: normal; }
+label.chk input { width: auto; margin: 0; }
+fieldset.kvkk { border: 1px solid #ddd; border-radius: 6px; padding: 8px 12px; margin: 12px 0; }
+fieldset.kvkk .row { align-items: end; }
+.kvkk-note { margin: -4px 0 8px; }
+.notify-owner { margin-top: 6px; }

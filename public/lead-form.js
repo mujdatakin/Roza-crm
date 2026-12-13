@@ -3,8 +3,12 @@
   var input = document.getElementById('phone');
   var box = document.getElementById('phone-warning');
   var btn = document.getElementById('save-btn');
+  var sibling = document.getElementById('sibling-box');
+  var reason = sibling && sibling.querySelector('textarea');
   if (!input) return;
-  var timer, last = '';
+  var timer, last = '', dupActive = false;
+  function csrf() { var el = document.querySelector('input[name=_csrf]'); return el ? el.value : ''; }
+  function syncBtn() { btn.disabled = dupActive && !(reason && reason.value.trim() && !sibling.classList.contains('hidden')); }
   function check() {
     var v = input.value.trim();
     if (v === last) return;
@@ -21,17 +25,35 @@
             a.href = '/leads/' + d.leadId; a.textContent = ' Kayda git →';
             box.appendChild(a);
           }
+          if (d.notifyId) {
+            var b = document.createElement('button');
+            b.type = 'button'; b.className = 'notify-owner'; b.textContent = 'Sahibine bildir';
+            b.addEventListener('click', function () {
+              b.disabled = true;
+              fetch('/leads/' + d.notifyId + '/notify-owner', {
+                method: 'POST', headers: { Accept: 'application/json', 'x-csrf-token': csrf() },
+              }).then(function (r) { return r.json(); })
+                .then(function (x) { b.replaceWith(document.createTextNode(' ✓ ' + x.message)); })
+                .catch(function () { b.disabled = false; });
+            });
+            box.appendChild(document.createTextNode(' '));
+            box.appendChild(b);
+          }
           box.classList.remove('hidden');
-          btn.disabled = true;
+          if (sibling) sibling.classList.toggle('hidden', !d.canSibling);
+          dupActive = true;
         } else {
           box.classList.add('hidden');
-          btn.disabled = false;
+          if (sibling) sibling.classList.add('hidden');
+          dupActive = false;
         }
+        syncBtn();
       })
       .catch(function () {});
   }
   input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(check, 300); });
   input.addEventListener('blur', check);
+  if (reason) reason.addEventListener('input', syncBtn);
   if (input.value) check();
 })();
 

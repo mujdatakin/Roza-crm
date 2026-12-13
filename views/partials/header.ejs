@@ -22,11 +22,12 @@
       <a href="/admin/branches" class="<%= path.startsWith('/admin/branches') ? 'active' : '' %>">Şubeler</a>
       <a href="/admin/users" class="<%= path.startsWith('/admin/users') ? 'active' : '' %>">Kullanıcılar</a>
       <a href="/admin/programs" class="<%= path.startsWith('/admin/programs') ? 'active' : '' %>">Programlar</a>
+      <a href="/admin/sources" class="<%= path.startsWith('/admin/sources') ? 'active' : '' %>">Kaynaklar</a>
     <% } %>
   </nav>
   <form method="post" action="/logout" class="logout">
     <input type="hidden" name="_csrf" value="<%= csrf %>">
-    <span class="who"><%= user.full_name %> · <%= A.roleLabel(user.role) %><%= user.branch_name ? ' · ' + user.branch_name : '' %></span>
+    <a class="who" href="/account/2fa" title="Hesap güvenliği"><%= user.full_name %> · <%= A.roleLabel(user.role) %><%= user.branch_name ? ' · ' + user.branch_name : '' %></a>
     <button class="link">Çıkış</button>
   </form>
 </header>

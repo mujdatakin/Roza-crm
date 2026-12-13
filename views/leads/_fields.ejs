@@ -31,7 +31,7 @@
   <label>Başvuru Kaynağı *
     <select name="source" required>
       <option value="">— Seçin —</option>
-      <% C.SOURCES.forEach(s => { %><option value="<%= s.key %>" <%= values.source === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %>
+      <% sources.filter(s => s.active || s.key === values.source).forEach(s => { %><option value="<%= s.key %>" <%= values.source === s.key ? 'selected' : '' %>><%= s.name %></option><% }) %>
     </select>
   </label>
 </div>
@@ -55,3 +55,18 @@
 <% if (errors.yks_field) { %><div class="err"><%= errors.yks_field %></div><% } %>
 <% if (errors.enroll_type) { %><div class="err"><%= errors.enroll_type %></div><% } %>
 <label id="lessons-wrap">Dersler<input name="lessons" value="<%= values.lessons || '' %>" placeholder="ör. Matematik, Fizik" autocomplete="off"></label>
+
+<fieldset class="kvkk">
+  <legend>KVKK</legend>
+  <div class="row">
+    <label class="chk"><input type="checkbox" name="kvkk_informed" value="1" <%= values.kvkk_informed ? 'checked' : '' %>> Aydınlatma metni bildirildi</label>
+    <label>Kanal
+      <select name="kvkk_channel">
+        <option value="">— Seçin —</option>
+        <% C.KVKK_CHANNELS.forEach(c => { %><option value="<%= c.key %>" <%= values.kvkk_channel === c.key ? 'selected' : '' %>><%= c.label %></option><% }) %>
+      </select>
+    </label>
+  </div>
+  <% if (errors.kvkk_channel) { %><div class="err"><%= errors.kvkk_channel %></div><% } %>
+  <label class="chk"><input type="checkbox" name="marketing_consent" value="1" <%= values.marketing_consent ? 'checked' : '' %>> Ticari ileti (kampanya SMS / e-posta) izni verdi</label>
+</fieldset>

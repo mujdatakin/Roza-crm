@@ -19,7 +19,7 @@
             <button>Kaydet</button>
           </form>
         </td>
-        <td data-label="Durum"><%= u.status === 'active' ? 'Aktif' : 'Pasif' %></td>
+        <td data-label="Durum"><%= u.status === 'active' ? 'Aktif' : 'Pasif' %><% if (u.locked) { %><br><span class="badge s-negative">Kilitli</span><% } %><% if (u.totp_enabled) { %><br><span class="muted small">2 adımlı ✓</span><% } %></td>
         <td data-label="Aday"><%= u.lead_count %></td>
         <td data-label="İşlemler" class="ops">
           <form method="post" action="/admin/users/<%= u.id %>/password" class="inline">
@@ -27,6 +27,12 @@
             <input name="password" type="password" placeholder="Yeni şifre" minlength="8" required>
             <button>Şifreyi sıfırla</button>
           </form>
+          <% if (u.locked || u.totp_enabled) { %>
+          <form method="post" action="/admin/users/<%= u.id %>/security-reset" class="inline">
+            <input type="hidden" name="_csrf" value="<%= csrf %>">
+            <button title="Kilidi aç ve iki adımlı doğrulamayı sıfırla">Kilidi aç / 2FA sıfırla</button>
+          </form>
+          <% } %>
           <% if (u.role === 'consultant') { %>
           <form method="post" action="/admin/users/<%= u.id %>/feed" class="inline">
             <input type="hidden" name="_csrf" value="<%= csrf %>">
@@ -38,6 +44,15 @@
           <form method="post" action="/admin/users/<%= u.id %>/status" class="inline">
             <input type="hidden" name="_csrf" value="<%= csrf %>">
             <input type="hidden" name="status" value="<%= u.status === 'active' ? 'passive' : 'active' %>">
+            <% if (u.status === 'active' && (u.lead_count || u.task_count)) { %>
+              <select name="transfer_to" required title="<%= u.lead_count %> aday, <%= u.task_count %> görev devredilecek">
+                <option value="">Devret: <%= u.lead_count %> aday, <%= u.task_count %> görev →</option>
+                <option value="pool">Şube havuzuna</option>
+                <% users.filter(x => x.id !== u.id && x.status === 'active' && x.role !== 'admin').forEach(x => { %>
+                  <option value="<%= x.id %>"><%= x.full_name %><%= x.branch_name ? ' (' + x.branch_name + ')' : '' %></option>
+                <% }) %>
+              </select>
+            <% } %>
             <button class="<%= u.status === 'active' ? 'danger' : '' %>"><%= u.status === 'active' ? 'Pasife al' : 'Aktifleştir' %></button>
           </form>
           <% } %>
