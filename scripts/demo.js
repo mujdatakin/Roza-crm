@@ -24,7 +24,11 @@ async function demo() {
       br[name] = rows[0].id;
     }
   }
-  await db.query(`UPDATE branches SET city = 'İstanbul', type = 'dershane' WHERE organization_id = $1 AND name = 'Merkez'`, [orgId]);
+  // Kurulumda açılan boş "Merkez" şubesi demoda gerekmez: içinde kimse/aday yoksa pasife alınır
+  await db.query(
+    `UPDATE branches b SET active = false WHERE b.organization_id = $1 AND b.name = 'Merkez'
+        AND NOT EXISTS (SELECT 1 FROM leads l WHERE l.branch_id = b.id)
+        AND NOT EXISTS (SELECT 1 FROM user_branches ub WHERE ub.branch_id = b.id)`, [orgId]);
   const h = await bcrypt.hash('demo12345', 10);
   const people = [
     ['mudur@roza.test', 'Selin Yılmaz', 'manager', ['Çukurçeşme', 'Beşyüzevler']],

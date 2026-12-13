@@ -1,0 +1,28 @@
+# Bilgisayarda deneme kurulumu: Docker Desktop açıkken bu klasörde "docker compose up" (ya da baslat dosyası).
+# Tarayıcıda http://localhost:3000 — giriş: admin@roza.test / demo12345
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: crm
+      POSTGRES_DB: crm
+    volumes:
+      - roza-crm-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crm"]
+      interval: 2s
+      retries: 30
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://crm:crm@db:5432/crm
+      SESSION_SECRET: deneme-icin-degistir
+      DEMO: "1"
+    ports:
+      - "3000:3000"
+volumes:
+  roza-crm-data:

@@ -59,6 +59,12 @@ Eğitim kurumları için aday (öğrenci adayı) takip sistemi. Node.js + Expres
 ## Henüz yok (sonraki adımlar)
 Taksit tahsilatı (karar: Faz 1'de yok), SMS (Faz 2), kayıt iptali.
 
+## En kolay deneme (Docker Desktop)
+1. [Docker Desktop](https://www.docker.com/products/docker-desktop/) kurun ve açın.
+2. Bu klasörde Windows'ta `baslat-windows.bat`, Mac'te `baslat-mac.command` dosyasına çift tıklayın (ya da `docker compose up --build`).
+3. Tarayıcıda http://localhost:3000 açılır. Giriş: `admin@roza.test` / `demo12345` (diğer demo kullanıcıları: mudur@, bal@, deniz@, ebru@, can@, elif@roza.test, aynı şifre).
+Veriler bilgisayarda Docker'ın içinde kalır; sıfırlamak için `docker compose down -v`.
+
 ## Kurulum
 ```bash
 npm install
