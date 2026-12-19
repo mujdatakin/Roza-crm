@@ -80,7 +80,7 @@ test('xlsx yükleme: önizleme, eşleştirme, dağıtım, hatalı satır', async
   assert.strictEqual(rows[1].grade, 'graduate');
   assert.strictEqual(rows[1].assigned_user_id, consultantIds[1]);
   const report = await admin.get(url);
-  assert.match(report.text, /Telefon boş/);
+  assert.match(report.text, /Veli telefonu boş/);
   const { rows: [b] } = await db.query('SELECT status, created_count, invalid_count, rows FROM import_batches');
   assert.deepStrictEqual(b, { status: 'done', created_count: 2, invalid_count: 1, rows: null });
 
@@ -104,8 +104,10 @@ test('5.000 satırlık CSV: mükerrerler ayıklanır, eşit dağıtılır', asyn
   const admin = await login('admin@a.test');
   const lines = ['Ad Soyad;Telefon;Sınıf;Alan'];
   for (let i = 0; i < 5000; i++) lines.push(`Öğrenci ${i};0544 ${String(i).padStart(7, '0').replace(/(\d{3})(\d{2})(\d{2})/, '$1 $2 $3')};${(i % 4) + 9}. Sınıf;SAY`);
-  lines.push('Tekrar Eden;0544 000 00 01;10;'); // dosya içi tekrar
-  lines.push('Zaten Var;0555 111 00 01;8;');   // önceki yüklemede var
+  lines.push('Öğrenci 1;0544 000 00 01;10;');  // dosya içi tekrar (aynı veli, aynı öğrenci)
+  lines.push('selin  aydın;0555 111 00 01;8;'); // önceki yüklemede var (büyük/küçük harf, boşluk farkı)
+  lines.push('Kardeş Bir;0544 000 00 02;10;'); // dosyadaki bir ailenin başka çocuğu
+  lines.push('Selin Kardeş;0555 111 00 01;8;'); // sistemdeki bir ailenin başka çocuğu
   lines.push('Bozuk;123;8;');
   const buf = Buffer.from(lines.join('\r\n'), 'utf8');
   const r = await upload(admin, buf, 'buyuk.csv', 'Büyük Liste');
@@ -121,11 +123,19 @@ test('5.000 satırlık CSV: mükerrerler ayıklanır, eşit dağıtılır', asyn
   const ms = Date.now() - t0;
   assert.ok(ms < 15000, `çok yavaş: ${ms} ms`);
   const { rows: [b] } = await db.query(`SELECT created_count, duplicate_count, invalid_count FROM import_batches WHERE name = 'Büyük Liste'`);
-  assert.deepStrictEqual(b, { created_count: 5000, duplicate_count: 2, invalid_count: 1 });
+  assert.deepStrictEqual(b, { created_count: 5002, duplicate_count: 2, invalid_count: 1 });
   const { rows: dist } = await db.query(
     `SELECT assigned_user_id, count(*)::int AS n FROM leads l JOIN import_batches b ON b.id = l.import_batch_id
       WHERE b.name = 'Büyük Liste' GROUP BY 1 ORDER BY 1`);
-  assert.deepStrictEqual(dist.map((d) => d.n), [1667, 1667, 1666]);
+  // Aile bazında eşit: dosyadaki kardeş ilk çocukla aynı kişiye, sistemdeki ailenin kardeşi sıradakine
+  assert.deepStrictEqual(dist.map((d) => d.n), [1668, 1667, 1667]);
+  const { rows: sib } = await db.query(
+    `SELECT l.full_name, l.sibling_of, l.assigned_user_id, h.full_name AS head, h.assigned_user_id AS head_user
+       FROM leads l JOIN leads h ON h.id = l.sibling_of WHERE l.full_name IN ('Kardeş Bir', 'Selin Kardeş') ORDER BY l.full_name`);
+  assert.strictEqual(sib.length, 2);
+  assert.strictEqual(sib[0].head, 'Öğrenci 2');
+  assert.strictEqual(sib[0].assigned_user_id, sib[0].head_user);
+  assert.strictEqual(sib[1].head, 'Selin Aydın');
   const { rows: [y] } = await db.query(`SELECT count(*)::int AS n FROM leads WHERE yks_field = 'say'`);
   assert.strictEqual(y.n, 5000);
   // Önceden kayıtlı adayın geçmişine not düşüldü, danışmanı değişmedi
@@ -135,7 +145,7 @@ test('5.000 satırlık CSV: mükerrerler ayıklanır, eşit dağıtılır', asyn
   assert.deepStrictEqual(old, { assigned_user_id: consultantIds[0], notes: 1 });
   // Liste sayfalanır
   const list = await admin.get('/leads');
-  assert.match(list.text, /<strong>5002<\/strong> aday/);
+  assert.match(list.text, /<strong>5004<\/strong> aday/);
   assert.match(list.text, /Sayfa 1 \/ 101/);
 });
 

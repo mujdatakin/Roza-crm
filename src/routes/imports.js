@@ -167,7 +167,7 @@ router.post('/:id', async (req, res, next) => {
     let error = null;
     const dupTargets = mapping.filter((t, i) => t && mapping.indexOf(t) !== i);
     if (dupTargets.length) error = 'Aynı alan birden fazla sütuna eşleştirilmiş.';
-    else if (!mapping.includes('phone')) error = 'Telefon sütununu seçin.';
+    else if (!mapping.includes('phone')) error = 'Veli telefonu sütununu seçin.';
     else if (!mapping.includes('full_name') && !mapping.includes('first_name')) error = 'Ad soyad (veya ad) sütununu seçin.';
     else if (!branchId && !byColumn) error = 'Adayların yükleneceği şubeyi seçin.';
     else if (byColumn && !mapping.includes('branch')) error = 'Şube sütununu eşleştirin.';
@@ -182,31 +182,39 @@ router.post('/:id', async (req, res, next) => {
       branches: allBranches, defaultBranchId: branchId,
     });
 
-    // Dosya içindeki tekrarlar
+    // Dosya içindeki tekrarlar: aynı veli telefonu + aynı öğrenci adı. Aynı veli, farklı öğrenci = kardeş.
+    const nameKey = (s) => String(s || '').toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ').trim();
     const seen = new Map();
     const duplicates = [];
     const unique = [];
     for (const c of valid) {
-      if (seen.has(c.phone)) duplicates.push({ row: c.row, name: c.full_name, phone: c.phone, reason: `Dosyada tekrar (satır ${seen.get(c.phone)})` });
-      else { seen.set(c.phone, c.row); unique.push(c); }
+      const key = `${c.phone}|${nameKey(c.full_name)}`;
+      if (seen.has(key)) duplicates.push({ row: c.row, name: c.full_name, phone: c.phone, reason: `Dosyada tekrar (satır ${seen.get(key)})` });
+      else { seen.set(key, c.row); unique.push(c); }
     }
 
     const client = await db.pool.connect();
     let created = [];
     try {
       await client.query('BEGIN');
-      // Kurumdaki mevcut kayıtlar (tüm şubeler)
+      // Kurumdaki mevcut kayıtlar (tüm şubeler; ailenin asıl kaydı ve kardeşleri)
       const { rows: existing } = await client.query(
-        `SELECT l.id, l.phone, l.status, l.branch_id, u.full_name AS consultant_name, br.name AS branch_name
+        `SELECT l.id, l.phone, l.full_name, l.sibling_of, l.status, l.branch_id, u.full_name AS consultant_name, br.name AS branch_name
            FROM leads l LEFT JOIN users u ON u.id = l.assigned_user_id LEFT JOIN branches br ON br.id = l.branch_id
-          WHERE l.organization_id = $1 AND l.phone = ANY($2) AND l.sibling_of IS NULL`,
+          WHERE l.organization_id = $1 AND l.phone = ANY($2)
+          ORDER BY l.sibling_of NULLS FIRST, l.id`,
         [u.organization_id, unique.map((c) => c.phone)]
       );
-      const existingByPhone = new Map(existing.map((e) => [e.phone, e]));
+      const existingByKey = new Map();
+      const familyByPhone = new Map(); // veli telefonu -> ailenin asıl kaydı
+      for (const e of existing) {
+        existingByKey.set(`${e.phone}|${nameKey(e.full_name)}`, existingByKey.get(`${e.phone}|${nameKey(e.full_name)}`) || e);
+        if (!familyByPhone.has(e.phone)) familyByPhone.set(e.phone, e);
+      }
       const fresh = [];
       const touched = [];
       for (const c of unique) {
-        const e = existingByPhone.get(c.phone);
+        const e = existingByKey.get(`${c.phone}|${nameKey(c.full_name)}`);
         if (e) {
           const visible = A.isAdmin(u) || A.inBranches(u, e.branch_id);
           duplicates.push({
@@ -217,35 +225,71 @@ router.post('/:id', async (req, res, next) => {
         } else fresh.push(c);
       }
 
-      const chosen = values.user_ids.map((id) => users.find((x) => x.id === id));
-      const assignees = values.dist === 'equal' ? im.distribute(fresh.length, chosen) : fresh.map(() => null);
-      const CHUNK = 1000;
-      for (let i = 0; i < fresh.length; i += CHUNK) {
-        const part = fresh.slice(i, i + CHUNK);
-        const asg = assignees.slice(i, i + CHUNK);
-        const { rows: ins } = await client.query(
-          `INSERT INTO leads (organization_id, full_name, phone, email, program_id, source, status, assigned_user_id,
-                              created_by_user_id, parent_name, grade, yks_field, extra, import_batch_id, branch_id)
-           SELECT $1, t.full_name, t.phone, t.email, t.program_id, $2, $3, t.assigned, $4, t.parent_name, t.grade, t.yks_field, t.extra, $5, t.branch_id
-             FROM unnest($6::text[], $7::text[], $8::text[], $9::int[], $10::int[], $11::text[], $12::text[], $13::text[], $14::jsonb[], $15::int[])
-                  AS t(full_name, phone, email, program_id, assigned, parent_name, grade, yks_field, extra, branch_id)
-           ON CONFLICT (organization_id, phone) WHERE sibling_of IS NULL DO NOTHING
-           RETURNING id, phone, assigned_user_id, branch_id`,
-          [u.organization_id, values.source, values.status, u.id, batch.id,
-            part.map((c) => c.full_name), part.map((c) => c.phone), part.map((c) => c.email), part.map((c) => c.program_id),
-            asg.map((a) => (a ? a.id : null)), part.map((c) => c.parent_name), part.map((c) => c.grade), part.map((c) => c.yks_field),
-            part.map((c) => (c.extra ? JSON.stringify(c.extra) : null)),
-            part.map((c, j) => (asg[j] ? A.targetBranch(asg[j], c.branch_id) : c.branch_id))]
-        );
-        created = created.concat(ins);
+      // Yeni aileler (sistemde olmayan veli telefonları) ve kardeşler (sistemdeki veya dosyadaki bir ailenin başka çocuğu).
+      // Dağıtım aile bazında: dosyadaki kardeşler ilk çocukla aynı kişiye gider.
+      const primaries = [];
+      const siblings = [];
+      const firstOfFamily = new Map();
+      for (const c of fresh) {
+        if (familyByPhone.has(c.phone) || firstOfFamily.has(c.phone)) siblings.push(c);
+        else { firstOfFamily.set(c.phone, c); primaries.push(c); }
       }
-      const noteByPhone = new Map(fresh.map((c) => [c.phone, c.note]));
+      const chosen = values.user_ids.map((id) => users.find((x) => x.id === id));
+      const assignees = values.dist === 'equal' ? im.distribute(primaries.length, chosen) : primaries.map(() => null);
+      const assigneeOf = new Map(primaries.map((c, i) => [c, assignees[i]]));
+      // Sistemdeki ailelerin kardeşleri de sırayla dağıtılır
+      const extSibs = siblings.filter((c) => !firstOfFamily.has(c.phone));
+      const extAsg = values.dist === 'equal' ? im.distribute(extSibs.length, chosen) : extSibs.map(() => null);
+      extSibs.forEach((c, i) => assigneeOf.set(c, extAsg[i]));
+      siblings.filter((c) => firstOfFamily.has(c.phone)).forEach((c) => assigneeOf.set(c, assigneeOf.get(firstOfFamily.get(c.phone))));
+
+      const insertLeads = async (list, siblingOf) => {
+        const CHUNK = 1000;
+        let out = [];
+        for (let i = 0; i < list.length; i += CHUNK) {
+          const part = list.slice(i, i + CHUNK);
+          const asg = part.map((c) => assigneeOf.get(c) || null);
+          const { rows: ins } = await client.query(
+            `INSERT INTO leads (organization_id, full_name, phone, email, program_id, source, status, assigned_user_id,
+                                created_by_user_id, parent_name, grade, yks_field, extra, import_batch_id, branch_id, student_phone, sibling_of)
+             SELECT $1, t.full_name, t.phone, t.email, t.program_id, $2, $3, t.assigned, $4, t.parent_name, t.grade, t.yks_field, t.extra, $5, t.branch_id,
+                    t.student_phone, t.sibling_of
+               FROM unnest($6::text[], $7::text[], $8::text[], $9::int[], $10::int[], $11::text[], $12::text[], $13::text[], $14::jsonb[], $15::int[],
+                           $16::text[], $17::int[])
+                    AS t(full_name, phone, email, program_id, assigned, parent_name, grade, yks_field, extra, branch_id, student_phone, sibling_of)
+             ON CONFLICT (organization_id, phone) WHERE sibling_of IS NULL DO NOTHING
+             RETURNING id, phone, full_name, assigned_user_id, branch_id, sibling_of`,
+            [u.organization_id, values.source, values.status, u.id, batch.id,
+              part.map((c) => c.full_name), part.map((c) => c.phone), part.map((c) => c.email), part.map((c) => c.program_id),
+              asg.map((a) => (a ? a.id : null)), part.map((c) => c.parent_name), part.map((c) => c.grade), part.map((c) => c.yks_field),
+              part.map((c) => (c.extra ? JSON.stringify(c.extra) : null)),
+              part.map((c, j) => (asg[j] ? A.targetBranch(asg[j], c.branch_id) : c.branch_id)),
+              part.map((c) => c.student_phone || null), part.map((c) => (siblingOf ? siblingOf(c) : null))]
+          );
+          out = out.concat(ins);
+        }
+        return out;
+      };
+      created = await insertLeads(primaries, null);
+      // Kardeşleri ailenin asıl kaydına bağla
+      if (siblings.length) {
+        const { rows: heads } = await client.query(
+          `SELECT DISTINCT ON (phone) id, phone FROM leads WHERE organization_id = $1 AND phone = ANY($2)
+            ORDER BY phone, sibling_of NULLS FIRST, id`,
+          [u.organization_id, siblings.map((c) => c.phone)]);
+        const headByPhone = new Map(heads.map((h) => [h.phone, h.id]));
+        const sibCreated = await insertLeads(siblings, (c) => headByPhone.get(c.phone));
+        created = created.concat(sibCreated);
+      }
+      const createdKeys = new Set(created.map((r) => `${r.phone}|${nameKey(r.full_name)}`));
+      const noteByKey = new Map(fresh.map((c) => [`${c.phone}|${nameKey(c.full_name)}`, c.note]));
       if (created.length) {
         await client.query(
           `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, kind)
            SELECT $1, t.lead_id, $2, $3, t.note, 'system' FROM unnest($4::int[], $5::text[]) AS t(lead_id, note)`,
           [u.organization_id, u.id, values.status, created.map((r) => r.id),
-            created.map((r) => `Toplu yükleme: ${values.name}` + (noteByPhone.get(r.phone) ? ` — ${noteByPhone.get(r.phone)}` : ''))]
+            created.map((r) => `Toplu yükleme: ${values.name}` + (r.sibling_of ? ` (kardeş kaydı, aday #${r.sibling_of})` : '') +
+              (noteByKey.get(`${r.phone}|${nameKey(r.full_name)}`) ? ` — ${noteByKey.get(`${r.phone}|${nameKey(r.full_name)}`)}` : ''))]
         );
       }
       if (touched.length) {
@@ -256,8 +300,7 @@ router.post('/:id', async (req, res, next) => {
             touched.map((t) => `Bu aday "${values.name}" listesinde de yer aldı (satır ${t.row}).`)]
         );
       }
-      const createdPhones = new Set(created.map((r) => r.phone));
-      fresh.filter((c) => !createdPhones.has(c.phone)).forEach((c) =>
+      fresh.filter((c) => !createdKeys.has(`${c.phone}|${nameKey(c.full_name)}`)).forEach((c) =>
         duplicates.push({ row: c.row, name: c.full_name, phone: c.phone, reason: 'Sistemde kayıtlı' }));
 
       // Özet: kişi başı ve şube başı

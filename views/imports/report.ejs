@@ -22,7 +22,7 @@
 <div class="card">
   <h2>Hatalı satırlar (<%= r.invalid.length %>)</h2>
   <p class="muted small">Bu satırlar eklenmedi. Dosyada düzeltip sadece bu satırları yeniden yükleyebilirsiniz.</p>
-  <div class="scroll"><table class="list"><thead><tr><th>Satır</th><th>Ad</th><th>Telefon</th><th>Sorun</th></tr></thead><tbody>
+  <div class="scroll"><table class="list"><thead><tr><th>Satır</th><th>Ad</th><th>Veli tel.</th><th>Sorun</th></tr></thead><tbody>
     <% r.invalid.forEach(x => { %><tr><td><%= x.row %></td><td><%= x.name %></td><td><%= x.phone %></td><td><%= x.reason %></td></tr><% }) %>
   </tbody></table></div>
 </div>
@@ -30,7 +30,7 @@
 <% if ((r.duplicates || []).length) { %>
 <div class="card">
   <h2>Mükerrer satırlar (<%= r.duplicates.length %>)</h2>
-  <div class="scroll"><table class="list"><thead><tr><th>Satır</th><th>Ad</th><th>Telefon</th><th>Durum</th></tr></thead><tbody>
+  <div class="scroll"><table class="list"><thead><tr><th>Satır</th><th>Ad</th><th>Veli tel.</th><th>Durum</th></tr></thead><tbody>
     <% r.duplicates.forEach(x => { %><tr><td><%= x.row %></td><td><% if (x.lead_id) { %><a href="/leads/<%= x.lead_id %>"><%= x.name %></a><% } else { %><%= x.name %><% } %></td><td><%= formatPhone(x.phone) %></td><td><%= x.reason %></td></tr><% }) %>
   </tbody></table></div>
 </div>

@@ -33,10 +33,11 @@ async function getPrograms(orgId, includeId) {
     `SELECT id, name FROM programs WHERE organization_id = $1 AND (active OR id = $2) ORDER BY name`,
     [orgId, includeId || 0]
   );
-  return rows.map((p) => ({ ...p, is_yks: C.isYksProgram(p.name) }));
+  return rows.map((p) => ({ ...p, is_yks: C.isYksProgram(p.name), kind: C.programKind(p.name) }));
 }
 
-// Telefona göre kurum içinde mevcut kaydı bul (mükerrer kontrolü).
+// Veli telefonuna göre kurum içinde mevcut kaydı bul (mükerrer kontrolü). Aynı veli = aynı aile;
+// ailenin asıl kaydı döner, family = ailedeki tüm öğrencilerin adları.
 async function findDuplicate(orgId, phone, excludeLeadId) {
   const { rows } = await db.query(
     `SELECT l.id, l.full_name, l.status, l.assigned_user_id, l.branch_id, u.full_name AS consultant_name, b.name AS branch_name,
@@ -45,15 +46,20 @@ async function findDuplicate(orgId, phone, excludeLeadId) {
       WHERE l.organization_id = $1 AND l.phone = $2
         -- Aynı aile (asıl kayıt + kardeşleri) kendi içinde mükerrer sayılmaz
         AND COALESCE(l.sibling_of, l.id) <> COALESCE((SELECT COALESCE(x.sibling_of, x.id) FROM leads x WHERE x.id = $3), 0)
-      ORDER BY l.sibling_of NULLS FIRST, l.id LIMIT 1`,
+      ORDER BY l.sibling_of NULLS FIRST, l.id`,
     [orgId, phone, excludeLeadId || 0]
   );
-  return rows[0] || null;
+  if (!rows.length) return null;
+  return { ...rows[0], family: rows.map((r) => r.full_name) };
 }
+
+// Aynı ailede aynı adlı öğrenci var mı (büyük/küçük harf ve boşluk farkı önemsiz)
+const nameKey = (s) => String(s || '').toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ').trim();
+const sameStudentInFamily = (dup, name) => dup.family.some((n) => nameKey(n) === nameKey(name));
 
 function duplicateMessage(dup, fmtDate) {
   return (
-    `Uyarı: Bu telefon numarası sistemde kayıtlıdır. İlgili Danışman: ${dup.consultant_name || 'Atanmamış (havuzda)'}` +
+    `Uyarı: Bu veli telefonu sistemde kayıtlıdır. Öğrenci: ${dup.family.join(', ')} | İlgili Danışman: ${dup.consultant_name || 'Atanmamış (havuzda)'}` +
     `${dup.branch_name ? ` (${dup.branch_name})` : ''} | ` +
     `Son Görüşme: ${dup.last_interaction_at ? fmtDate(dup.last_interaction_at) : '-'} | Durum: ${C.statusLabel(dup.status)}`
   );
@@ -75,7 +81,8 @@ router.get('/api/phone-check', async (req, res, next) => {
       leadId: canAccess(req.user, { ...dup, organization_id: req.user.organization_id }) ? dup.id : null,
       // "Sahibine bildir": kayıt başkasındaysa (veya havuzdaysa) sorumluya görev düşer
       notifyId: dup.assigned_user_id !== req.user.id ? dup.id : null,
-      canSibling: isAdmin(req.user),
+      // Aynı velinin başka bir çocuğu kardeş kaydı olarak açılabilir (aynı adlı öğrenci açılamaz)
+      canSibling: true,
     });
   } catch (e) {
     next(e);
@@ -152,7 +159,7 @@ function buildLeadFilter(u, query) {
     let cond = `l.full_name ILIKE $${params.length} OR l.parent_name ILIKE $${params.length}`;
     if (digits.length >= 3) {
       params.push(`%${digits.replace(/^0/, '')}%`);
-      cond += ` OR l.phone LIKE $${params.length}`;
+      cond += ` OR l.phone LIKE $${params.length} OR l.student_phone LIKE $${params.length}`;
     }
     where.push(`(${cond})`);
   }
@@ -364,6 +371,8 @@ function validateLead(body, sourceOk = () => true) {
     enroll_type: body.enroll_type || '',
     lessons: String(body.lessons || '').trim(),
     phone: String(body.phone || '').trim(),
+    student_phone: String(body.student_phone || '').trim(),
+    exam_language: body.exam_language || '',
     email: String(body.email || '').trim(),
     program_id: body.program_id ? Number(body.program_id) : null,
     source: body.source,
@@ -378,8 +387,11 @@ function validateLead(body, sourceOk = () => true) {
   if (!values.kvkk_informed) values.kvkk_channel = '';
   if (!values.full_name) errors.full_name = 'Ad soyad zorunludur.';
   const phone = normalizePhone(values.phone);
-  if (!values.phone) errors.phone = 'Telefon zorunludur.';
-  else if (!phone) errors.phone = 'Geçerli bir telefon girin (ör. 0532 123 45 67).';
+  if (!values.phone) errors.phone = 'Veli cep telefonu zorunludur.';
+  else if (!phone) errors.phone = 'Geçerli bir veli telefonu girin (ör. 0532 123 45 67).';
+  const studentPhone = values.student_phone ? normalizePhone(values.student_phone) : null;
+  if (values.student_phone && !studentPhone) errors.student_phone = 'Geçerli bir öğrenci telefonu girin (ör. 0532 123 45 67).';
+  values.student_phone_n = studentPhone;
   if (values.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) errors.email = 'E-posta geçersiz.';
   if (values.grade && !C.GRADES.some((g) => g.key === values.grade)) errors.grade = 'Sınıf geçersiz.';
   if (!sourceOk(values.source)) errors.source = 'Başvuru kaynağı seçin.';
@@ -391,7 +403,8 @@ function validateLead(body, sourceOk = () => true) {
 
 // Programın kuruma ait olduğunu ve programa bağlı alanların tutarlı olduğunu kontrol eder.
 // YKS dışı programlarda YKS alanı ve TYT/YKS kayıt türleri temizlenir/engellenir.
-const extraParams = (v) => [v.parent_name || null, v.grade || null, v.yks_field || null, v.enroll_type || null, v.lessons || null];
+const extraParams = (v) => [v.parent_name || null, v.grade || null, v.yks_field || null, v.enroll_type || null, v.lessons || null,
+  v.student_phone_n || null, v.exam_language || null];
 
 async function checkProgramFields(orgId, values, errors) {
   let program = null;
@@ -402,6 +415,13 @@ async function checkProgramFields(orgId, values, errors) {
   }
   const yks = program && C.isYksProgram(program.name);
   if (!yks) values.yks_field = '';
+  // Sınıfa uymayan sınav programı seçilemez (LGS: 8. sınıf; YKS: 11, 12, mezun)
+  const gradeErr = program && C.programGradeError(program.name, values.grade);
+  if (gradeErr) errors.program_id = gradeErr;
+  // Yabancı dil sınavında hangi dile hazırlandığı sorulur
+  if (program && C.isLanguageProgram(program.name)) {
+    if (!C.EXAM_LANGUAGES.some((x) => x.key === values.exam_language)) errors.exam_language = 'Hazırlandığı dili seçin.';
+  } else values.exam_language = '';
   if (values.yks_field && !C.YKS_FIELDS.some((f) => f.key === values.yks_field)) errors.yks_field = 'Alan geçersiz.';
   if (values.enroll_type) {
     const t = C.ENROLL_TYPES.find((e) => e.key === values.enroll_type);
@@ -430,10 +450,14 @@ router.post('/leads', async (req, res, next) => {
     let duplicate = null;
     let siblingOf = null;
     values.sibling_reason = String(req.body.sibling_reason || '').trim();
+    values.sibling = req.body.sibling === '1';
     if (phone && !errors.phone) {
       const dup = await findDuplicate(u.organization_id, phone);
-      // Yönetici gerekçe yazarak aynı numarayla kardeş kaydı açabilir
-      if (dup && isAdmin(u) && values.sibling_reason) siblingOf = dup.id;
+      // Aynı velinin başka bir çocuğu "kardeş kaydı" olarak açılır; aynı öğrenci ikinci kez açılamaz.
+      if (dup && sameStudentInFamily(dup, values.full_name)) {
+        duplicate = duplicateMessage(dup, res.locals.fmtDate) + ' — Bu öğrenci bu veli numarasıyla zaten kayıtlı.';
+        values.sibling = false;
+      } else if (dup && values.sibling) siblingOf = dup.id;
       else if (dup) duplicate = duplicateMessage(dup, res.locals.fmtDate);
     }
     if (Object.keys(errors).length || duplicate) {
@@ -454,19 +478,20 @@ router.post('/leads', async (req, res, next) => {
       const { rows } = await client.query(
         `INSERT INTO leads (organization_id, full_name, phone, email, program_id, source, status,
                             assigned_user_id, created_by_user_id, next_call_at,
-                            parent_name, grade, yks_field, enroll_type, lessons, branch_id, sibling_of, sibling_reason,
+                            parent_name, grade, yks_field, enroll_type, lessons, student_phone, exam_language,
+                            branch_id, sibling_of, sibling_reason,
                             kvkk_informed_at, kvkk_channel, marketing_consent, marketing_consent_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
-                 CASE WHEN $18 THEN now() END, $19, $20, CASE WHEN $20 THEN now() END) RETURNING id`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,
+                 CASE WHEN $20 THEN now() END, $21, $22, CASE WHEN $22 THEN now() END) RETURNING id`,
         [u.organization_id, values.full_name, phone, values.email || null, values.program_id, values.source,
-          values.status, u.id, nextCallAt, ...extraParams(values), branchId, siblingOf, siblingOf ? values.sibling_reason : null,
+          values.status, u.id, nextCallAt, ...extraParams(values), branchId, siblingOf, siblingOf ? values.sibling_reason || null : null,
           values.kvkk_informed, values.kvkk_channel || null, values.marketing_consent]
       );
       leadId = rows[0].id;
       if (siblingOf) {
         await client.query(
           `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, kind) VALUES ($1,$2,$3,$4,$5,'system')`,
-          [u.organization_id, leadId, u.id, values.status, `Kardeş kaydı (aynı telefon, aday #${siblingOf}). Gerekçe: ${values.sibling_reason}`]);
+          [u.organization_id, leadId, u.id, values.status, `Kardeş kaydı (aynı veli telefonu, aday #${siblingOf}).` + (values.sibling_reason ? ` Not: ${values.sibling_reason}` : '')]);
       }
       await client.query(
         `INSERT INTO interactions (organization_id, lead_id, user_id, status, note, next_call_at)
@@ -483,7 +508,7 @@ router.post('/leads', async (req, res, next) => {
         const dup = await findDuplicate(u.organization_id, phone);
         return res.status(422).render('leads/new', {
           title: 'Yeni Aday', values, errors,
-          duplicate: dup ? duplicateMessage(dup, res.locals.fmtDate) : 'Bu telefon numarası sistemde kayıtlıdır.',
+          duplicate: dup ? duplicateMessage(dup, res.locals.fmtDate) : 'Bu veli telefonu sistemde kayıtlıdır.',
           programs: await getPrograms(u.organization_id),
           branches: allBranches,
         });
@@ -538,7 +563,14 @@ async function renderLead(req, res, lead, extra = {}) {
     [lead.id]
   );
   const u = req.user;
+  // Aynı velinin diğer çocukları (kardeş kayıtları)
+  const { rows: sibs } = await db.query(
+    `SELECT id, full_name, assigned_user_id, branch_id, organization_id FROM leads
+      WHERE organization_id = $1 AND phone = $2 AND id <> $3 AND anonymized_at IS NULL ORDER BY id`,
+    [lead.organization_id, lead.phone, lead.id]);
+  const siblings = sibs.map((k) => ({ id: k.id, full_name: k.full_name, visible: canAccess(u, k) }));
   res.status(extra.statusCode || 200).render('leads/show', {
+    siblings,
     title: lead.full_name,
     assignees: A.canDistribute(u) ? await A.assignableUsers(u, A.isAdmin(u) ? null : lead.branch_id) : [],
     enrollment: await E.getEnrollment(lead.id),
@@ -623,6 +655,7 @@ router.get('/leads/:id/edit', async (req, res, next) => {
       values: {
         ...lead, phone: res.locals.formatPhone(lead.phone), email: lead.email || '', parent_name: lead.parent_name || '',
         grade: lead.grade || '', yks_field: lead.yks_field || '', enroll_type: lead.enroll_type || '', lessons: lead.lessons || '',
+        student_phone: lead.student_phone ? res.locals.formatPhone(lead.student_phone) : '', exam_language: lead.exam_language || '',
         kvkk_informed: !!lead.kvkk_informed_at, kvkk_channel: lead.kvkk_channel || '',
       },
       errors: {},
@@ -658,10 +691,10 @@ router.post('/leads/:id/edit', async (req, res, next) => {
     }
     await db.query(
       `UPDATE leads SET full_name=$1, phone=$2, email=$3, program_id=$4, source=$5,
-              parent_name=$7, grade=$8, yks_field=$9, enroll_type=$10, lessons=$11, updated_at=now(),
-              kvkk_informed_at = CASE WHEN $12 THEN COALESCE(kvkk_informed_at, now()) END, kvkk_channel = $13,
-              marketing_consent_at = CASE WHEN marketing_consent IS DISTINCT FROM $14 THEN now() ELSE marketing_consent_at END,
-              marketing_consent = $14
+              parent_name=$7, grade=$8, yks_field=$9, enroll_type=$10, lessons=$11, student_phone=$12, exam_language=$13, updated_at=now(),
+              kvkk_informed_at = CASE WHEN $14 THEN COALESCE(kvkk_informed_at, now()) END, kvkk_channel = $15,
+              marketing_consent_at = CASE WHEN marketing_consent IS DISTINCT FROM $16 THEN now() ELSE marketing_consent_at END,
+              marketing_consent = $16
         WHERE id=$6`,
       [values.full_name, phone, values.email || null, values.program_id, values.source, lead.id, ...extraParams(values),
         values.kvkk_informed, values.kvkk_channel || null, values.marketing_consent]

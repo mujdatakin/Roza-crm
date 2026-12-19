@@ -49,19 +49,30 @@ async function demo() {
     await db.query('DELETE FROM user_branches WHERE user_id = $1', [rows[0].id]);
     for (const id of ids) await db.query('INSERT INTO user_branches VALUES ($1,$2) ON CONFLICT DO NOTHING', [rows[0].id, id]);
   }
+  const prog = Object.fromEntries((await db.query('SELECT id, name FROM programs WHERE organization_id = $1', [orgId])).rows.map((p) => [p.name, p.id]));
+  // [öğrenci, veli, veli tel, öğrenci tel, sınıf, program, dil, danışman, şube, durum]
   const leads = [
-    ['Ali Vural', '05321110001', 'deniz@roza.test', 'Çukurçeşme', 'new'],
-    ['Zeynep Er', '05321110002', 'ebru@roza.test', 'Beşyüzevler', 'call_again'],
-    ['Mert Şahin', '05321110003', 'ebru@roza.test', 'Çukurçeşme', 'appointment'],
-    ['Elif Koç', '05321110004', null, 'Beşyüzevler', 'new'],
-    ['Can Arslan', '05321110005', null, 'Bandırma Çözüm Kurs', 'new'],
+    ['Ali Vural', 'Hasan Vural', '05321110001', '05421110001', '12', 'YKS', null, 'deniz@roza.test', 'Çukurçeşme', 'new'],
+    ['Zeynep Er', 'Ayten Er', '05321110002', null, '8', 'LGS', null, 'ebru@roza.test', 'Beşyüzevler', 'call_again'],
+    ['Mert Şahin', 'Kemal Şahin', '05321110003', '05421110003', '10', 'Yabancı Dil Sınavı', 'en', 'ebru@roza.test', 'Çukurçeşme', 'appointment'],
+    ['Elif Koç', 'Sevgi Koç', '05321110004', null, '6', 'Okul Sınavlarına Hazırlık', null, null, 'Beşyüzevler', 'new'],
+    ['Can Arslan', 'Fatma Arslan', '05321110005', null, 'graduate', 'YKS', null, null, 'Bandırma Çözüm Kurs', 'new'],
   ];
-  for (const [name, phone, owner, b, status] of leads) {
+  for (const [name, parent, phone, sphone, grade, p, lang, owner, b, status] of leads) {
     await db.query(
-      `INSERT INTO leads (organization_id, full_name, phone, source, status, assigned_user_id, created_by_user_id, branch_id)
-       VALUES ($1,$2,$3,'phone',$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
-      [orgId, name, '90' + phone.slice(1), status, owner ? uid[owner] : null, uid['mudur@roza.test'], br[b]]);
+      `INSERT INTO leads (organization_id, full_name, parent_name, phone, student_phone, grade, program_id, exam_language,
+                          source, status, assigned_user_id, created_by_user_id, branch_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'phone',$9,$10,$11,$12) ON CONFLICT DO NOTHING`,
+      [orgId, name, parent, '90' + phone.slice(1), sphone ? '90' + sphone.slice(1) : null, grade, prog[p] || null, lang,
+        status, owner ? uid[owner] : null, uid['mudur@roza.test'], br[b]]);
   }
+  // Kardeş kaydı örneği: Ali Vural'ın kardeşi (aynı veli telefonu)
+  await db.query(
+    `INSERT INTO leads (organization_id, full_name, parent_name, phone, grade, program_id, source, status, assigned_user_id, created_by_user_id, branch_id, sibling_of)
+     SELECT $1, 'Ayşe Vural', 'Hasan Vural', l.phone, '8', $2, 'phone', 'informed', l.assigned_user_id, l.assigned_user_id, l.branch_id, l.id
+       FROM leads l WHERE l.organization_id = $1 AND l.phone = '905321110001' AND l.sibling_of IS NULL
+        AND NOT EXISTS (SELECT 1 FROM leads x WHERE x.organization_id = $1 AND x.full_name = 'Ayşe Vural')`,
+    [orgId, prog.LGS || null]);
   await history(orgId, uid, br);
 }
 
@@ -73,8 +84,11 @@ async function history(orgId, uid, br) {
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const pick = (a) => a[Math.floor(rnd() * a.length)];
   const progs = (await db.query('SELECT id, name FROM programs WHERE organization_id = $1', [orgId])).rows;
-  const weights = { YKS: 6, LGS: 4, 'Dil Kursu': 2, 'Mesleki Eğitim': 1 };
-  const progPool = progs.flatMap((p) => Array(weights[p.name] || 1).fill(p.id));
+  const weights = { YKS: 6, LGS: 4, 'Yabancı Dil Sınavı': 2, 'Okul Sınavlarına Hazırlık': 3 };
+  const progPool = progs.filter((p) => weights[p.name]).flatMap((p) => Array(weights[p.name]).fill(p));
+  // Programa uygun sınıf (LGS: 8; YKS: 11, 12, mezun; diğerleri 5-12)
+  const gradeFor = (name) => (name === 'LGS' ? '8' : name === 'YKS' ? pick(['11', '12', 'graduate']) : pick(['5', '6', '7', '9', '10', '11']));
+  const langs = ['en', 'en', 'en', 'de', 'fr'];
   const owners = [['deniz@roza.test', 'Çukurçeşme'], ['ebru@roza.test', 'Beşyüzevler'], ['ebru@roza.test', 'Çukurçeşme'], ['can@roza.test', 'Sultangazi'], ['elif@roza.test', 'Bandırma Çözüm Kurs']];
   const notes = ['Bilgi verildi, düşünecek', 'Veli ile görüşüldü', 'Fiyat soruldu', 'Randevu verildi', 'Tekrar aranacak'];
   for (let i = 1; i <= 120; i++) {
@@ -83,11 +97,14 @@ async function history(orgId, uid, br) {
     const created = new Date(Date.now() - daysAgo * 86400000 - Math.floor(rnd() * 8) * 3600000);
     const r = rnd();
     const status = r < 0.18 ? 'enrolled' : r < 0.35 ? 'negative' : pick(['informed', 'call_again', 'appointment', 'new']);
+    const p = pick(progPool);
     const { rows: [l] } = await db.query(
-      `INSERT INTO leads (organization_id, full_name, phone, source, status, program_id, assigned_user_id, created_by_user_id, branch_id, created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$9) RETURNING id`,
+      `INSERT INTO leads (organization_id, full_name, phone, source, status, program_id, assigned_user_id, created_by_user_id, branch_id, created_at, updated_at,
+                          parent_name, grade, exam_language, student_phone)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$9,$10,$11,$12,$13) RETURNING id`,
       [orgId, `Örnek Aday ${i}`, '90539' + String(1000000 + i).slice(1), pick(['phone', 'walk_in', 'instagram_web', 'scholarship_exam']),
-        status, pick(progPool), uid[email], br[b], created]);
+        status, p.id, uid[email], br[b], created, `Örnek Veli ${i}`, gradeFor(p.name),
+        p.name === 'Yabancı Dil Sınavı' ? pick(langs) : null, rnd() < 0.5 ? '90549' + String(1000000 + i).slice(1) : null]);
     const calls = 1 + Math.floor(rnd() * 3);
     let t = created.getTime();
     for (let c = 0; c < calls; c++) {

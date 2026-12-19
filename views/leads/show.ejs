@@ -8,12 +8,14 @@
     <dl class="info">
       <dt>Veli</dt><dd><%= lead.parent_name || '—' %></dd>
       <dt>Sınıf</dt><dd><%= lead.grade ? C.gradeLabel(lead.grade) : '—' %></dd>
-      <dt>Telefon</dt><dd><a href="tel:+<%= lead.phone %>"><%= formatPhone(lead.phone) %></a></dd>
+      <dt>Veli telefonu</dt><dd><a href="tel:+<%= lead.phone %>"><%= formatPhone(lead.phone) %></a></dd>
+      <dt>Öğrenci telefonu</dt><dd><% if (lead.student_phone) { %><a href="tel:+<%= lead.student_phone %>"><%= formatPhone(lead.student_phone) %></a><% } else { %>—<% } %></dd>
       <dt>KVKK</dt><dd><%= lead.kvkk_informed_at ? 'Aydınlatma: ' + fmtDate(lead.kvkk_informed_at) + ' · ' + C.kvkkChannelLabel(lead.kvkk_channel) : 'Aydınlatma kaydı yok' %><br>
         Ticari ileti izni: <%= lead.marketing_consent ? 'Var (' + fmtDate(lead.marketing_consent_at) + ')' : 'Yok' %></dd>
-      <% if (lead.sibling_of) { %><dt>Kardeş kaydı</dt><dd>Aynı numara: <a href="/leads/<%= lead.sibling_of %>">aday #<%= lead.sibling_of %></a> · <%= lead.sibling_reason %></dd><% } %>
+      <% if (lead.sibling_of) { %><dt>Kardeş kaydı</dt><dd>Aynı veli: <a href="/leads/<%= lead.sibling_of %>">aday #<%= lead.sibling_of %></a><%= lead.sibling_reason ? ' · ' + lead.sibling_reason : '' %></dd><% } %>
+      <% if (locals.siblings && siblings.length) { %><dt>Kardeşleri</dt><dd><% siblings.forEach((k, i) => { %><%= i ? ', ' : '' %><% if (k.visible) { %><a href="/leads/<%= k.id %>"><%= k.full_name %></a><% } else { %><%= k.full_name %><% } %><% }) %></dd><% } %>
       <dt>E-posta</dt><dd><%= lead.email || '—' %></dd>
-      <dt>Program</dt><dd><%= lead.program_name || '—' %><%= lead.yks_field ? ' · ' + C.yksFieldLabel(lead.yks_field) : '' %></dd>
+      <dt>Program</dt><dd><%= lead.program_name || '—' %><%= lead.yks_field ? ' · ' + C.yksFieldLabel(lead.yks_field) : '' %><%= lead.exam_language ? ' · ' + C.examLanguageLabel(lead.exam_language) : '' %></dd>
       <dt>Program türü</dt><dd><%= lead.enroll_type ? C.enrollTypeLabel(lead.enroll_type) : '—' %><%= lead.lessons ? ' (' + lead.lessons + ')' : '' %></dd>
       <dt>Kaynak</dt><dd><%= sourceLabel(lead.source) %></dd>
       <dt>Şube</dt><dd><%= lead.branch_name || '—' %></dd>
