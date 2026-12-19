@@ -13,7 +13,8 @@ const TARGETS = [
   { key: 'full_name', label: 'Öğrenci Ad Soyad' },
   { key: 'first_name', label: 'Öğrenci Adı' },
   { key: 'last_name', label: 'Öğrenci Soyadı' },
-  { key: 'phone', label: 'Telefon *' },
+  { key: 'phone', label: 'Veli Cep Telefonu *' },
+  { key: 'student_phone', label: 'Öğrenci Cep Telefonu' },
   { key: 'parent_name', label: 'Veli Ad Soyad' },
   { key: 'email', label: 'E-posta' },
   { key: 'grade', label: 'Sınıf' },
@@ -28,8 +29,9 @@ const trLower = (s) => String(s || '').toLocaleLowerCase('tr-TR').trim();
 // Başlığa göre tahmini eşleştirme
 function guessTarget(header) {
   const h = trLower(header).replace(/[^a-zçğıöşü0-9 ]/g, ' ').replace(/\s+/g, ' ');
-  if (/veli/.test(h)) return /tel|gsm|cep/.test(h) ? '' : 'parent_name';
-  if (/tel|gsm|cep/.test(h)) return 'phone';
+  // Telefon: "veli tel" ve tek başına "telefon" veli telefonudur; "öğrenci tel" öğrenci telefonudur.
+  if (/veli/.test(h)) return /tel|gsm|cep/.test(h) ? 'phone' : 'parent_name';
+  if (/tel|gsm|cep/.test(h)) return /öğrenci|ogrenci/.test(h) ? 'student_phone' : 'phone';
   if (/e ?posta|mail/.test(h)) return 'email';
   if (/sınıf|sinif|kademe/.test(h)) return 'grade';
   if (/program|kurs/.test(h)) return 'program';
@@ -144,8 +146,10 @@ function buildCandidates({ headers, rows, mapping, programs, defaultProgramId, b
     const phone = normalizePhone(phoneRaw);
     const reasons = [];
     if (!fullName.trim()) reasons.push('Ad soyad boş');
-    if (!phoneRaw) reasons.push('Telefon boş');
-    else if (!phone) reasons.push(`Telefon geçersiz (${phoneRaw})`);
+    if (!phoneRaw) reasons.push('Veli telefonu boş');
+    else if (!phone) reasons.push(`Veli telefonu geçersiz (${phoneRaw})`);
+    const studentPhoneRaw = get('student_phone');
+    const studentPhone = studentPhoneRaw ? normalizePhone(studentPhoneRaw) : null;
     let branchId = defaultBranchId;
     if (!branchId) {
       const bName = get('branch');
@@ -165,11 +169,14 @@ function buildCandidates({ headers, rows, mapping, programs, defaultProgramId, b
       if (!mapping[j] && r[j]) extra[h] = r[j];
     });
     if (pName && !program) extra['Program (dosyada)'] = pName;
+    // Geçersiz öğrenci telefonu satırı düşürmez, ek bilgi olarak saklanır
+    if (studentPhoneRaw && !studentPhone) extra['Öğrenci telefonu (dosyada)'] = studentPhoneRaw;
     const email = get('email');
     valid.push({
       row: rowNo,
       full_name: fullName.replace(/\s+/g, ' ').trim(),
       phone,
+      student_phone: studentPhone,
       parent_name: get('parent_name') || null,
       email: email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null,
       grade: parseGrade(get('grade')),

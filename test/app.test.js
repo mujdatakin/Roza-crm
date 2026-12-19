@@ -91,7 +91,7 @@ test('aday kaydı, mükerrer telefon engeli ve uyarı metni', async () => {
   const mehmet = await agentFor('mehmet@a.test', 'sifre1234');
   const r2 = await createLead(mehmet, { full_name: 'Ali V.', phone: '+90 (532) 111 2233' });
   assert.strictEqual(r2.status, 422);
-  assert.match(r2.text, /Bu telefon numarası sistemde kayıtlıdır\. İlgili Danışman: Ayşe Danışman \(Merkez\) \| Son Görüşme: \d\d\.\d\d\.\d{4} \d\d:\d\d \| Durum: Yeni Kayıt/);
+  assert.match(r2.text, /Bu veli telefonu sistemde kayıtlıdır\. Öğrenci: Ali Veli \| İlgili Danışman: Ayşe Danışman \(Merkez\) \| Son Görüşme: \d\d\.\d\d\.\d{4} \d\d:\d\d \| Durum: Yeni Kayıt/);
   const { rows } = await db.query(`SELECT count(*)::int AS n FROM leads WHERE phone = '905321112233'`);
   assert.strictEqual(rows[0].n, 1);
 
@@ -113,7 +113,7 @@ test('zorunlu alanlar ve geçersiz telefon', async () => {
   const r = await createLead(a, { full_name: '', phone: '12' });
   assert.strictEqual(r.status, 422);
   assert.match(r.text, /Ad soyad zorunludur/);
-  assert.match(r.text, /Geçerli bir telefon girin/);
+  assert.match(r.text, /Geçerli bir veli telefonu girin/);
 });
 
 test('görüşme geçmişi: eklenir, sıralanır, adayın durumu güncellenir', async () => {
@@ -494,4 +494,78 @@ test('danışman akışa düz mesaj yazar; yönetici yetkisini kapatabilir', asy
   assert.doesNotMatch((await k2.get('/feed')).text, /class="quick"/);
   csrf = await csrfOf(k2, '/feed');
   assert.strictEqual((await k2.post('/feed').type('form').send({ _csrf: csrf, kind: 'message', body: 'z' })).status, 403);
+});
+
+test('aday formu: veli telefonu zorunlu, öğrenci telefonu isteğe bağlı', async () => {
+  const a = await agentFor('ayse@a.test', 'sifre1234');
+  const form = await a.get('/leads/new');
+  assert.match(form.text, /Veli Cep Telefonu \*<input name="phone"[^>]*required/);
+  assert.match(form.text, /Öğrenci Cep Telefonu<input name="student_phone"/);
+  const none = await createLead(a, { full_name: 'Telsiz Öğrenci', phone: '', student_phone: '0532 700 00 01' });
+  assert.strictEqual(none.status, 422);
+  assert.match(none.text, /Veli cep telefonu zorunludur/);
+  const bad = await createLead(a, { full_name: 'Telsiz Öğrenci', phone: '0532 700 00 02', student_phone: '123' });
+  assert.strictEqual(bad.status, 422);
+  assert.match(bad.text, /Geçerli bir öğrenci telefonu girin/);
+  const ok = await createLead(a, { full_name: 'Telli Öğrenci', phone: '0532 700 00 02', student_phone: '0542 700 00 02' });
+  assert.strictEqual(ok.status, 302);
+  const { rows: [l] } = await db.query(`SELECT phone, student_phone FROM leads WHERE full_name = 'Telli Öğrenci'`);
+  assert.deepStrictEqual(l, { phone: '905327000002', student_phone: '905427000002' });
+  assert.strictEqual((await createLead(a, { full_name: 'Sadece Veli', phone: '0532 700 00 03' })).status, 302);
+  // Öğrenci telefonuyla da aranabilir
+  assert.match((await a.get('/leads?q=0542 700 00 02')).text, /Telli Öğrenci/);
+  const show = await a.get(ok.headers.location);
+  assert.match(show.text, /Veli telefonu<\/dt><dd><a href="tel:\+905327000002">/);
+  assert.match(show.text, /Öğrenci telefonu<\/dt><dd><a href="tel:\+905427000002">/);
+});
+
+test('program türleri; LGS/YKS sınıfa göre; yabancı dilde hazırlanılan dil', async () => {
+  const { rows: progs } = await db.query('SELECT id, name FROM programs WHERE organization_id = $1 AND active ORDER BY id', [orgA]);
+  assert.deepStrictEqual(progs.map((p) => p.name).sort(), ['LGS', 'Okul Sınavlarına Hazırlık', 'Yabancı Dil Sınavı', 'YKS'].sort());
+  const id = Object.fromEntries(progs.map((p) => [p.name, p.id]));
+  const a = await agentFor('ayse@a.test', 'sifre1234');
+  const form = (await a.get('/leads/new')).text;
+  assert.match(form, /data-kind="lang"[^>]*>Yabancı Dil Sınavı/);
+  assert.match(form, /name="exam_language"/);
+  let n = 0;
+  const tryLead = (grade, program, extra = {}) => createLead(a, { full_name: `Sınıf Deneme ${++n}`, phone: `0532 710 00 ${String(n).padStart(2, '0')}`, grade, program_id: id[program], ...extra });
+  for (const g of ['1', '5', '7', '9', '10', '11', 'graduate']) {
+    const r = await tryLead(g, 'LGS');
+    assert.strictEqual(r.status, 422, `LGS ${g}`);
+    assert.match(r.text, /LGS yalnızca 8\. sınıf/);
+  }
+  for (const g of ['1', '7', '8', '9', '10']) {
+    const r = await tryLead(g, 'YKS');
+    assert.strictEqual(r.status, 422, `YKS ${g}`);
+    assert.match(r.text, /YKS yalnızca 11, 12\. sınıf ve mezun/);
+  }
+  assert.strictEqual((await tryLead('8', 'LGS')).status, 302);
+  for (const g of ['11', '12', 'graduate']) assert.strictEqual((await tryLead(g, 'YKS')).status, 302, `YKS ${g}`);
+  assert.strictEqual((await tryLead('6', 'Okul Sınavlarına Hazırlık')).status, 302);
+  // Yabancı dil: dil seçimi zorunlu, kaydedilir, sayfada görünür
+  const noLang = await tryLead('10', 'Yabancı Dil Sınavı');
+  assert.strictEqual(noLang.status, 422);
+  assert.match(noLang.text, /Hazırlandığı dili seçin/);
+  const withLang = await tryLead('10', 'Yabancı Dil Sınavı', { exam_language: 'de' });
+  assert.strictEqual(withLang.status, 302);
+  assert.match((await a.get(withLang.headers.location)).text, /Yabancı Dil Sınavı · Almanca/);
+  // Dil yalnızca yabancı dil programında saklanır
+  await tryLead('6', 'Okul Sınavlarına Hazırlık', { exam_language: 'en' });
+  const { rows: [x] } = await db.query(`SELECT exam_language FROM leads WHERE full_name = $1`, [`Sınıf Deneme ${n}`]);
+  assert.strictEqual(x.exam_language, null);
+});
+
+test('eski program listesi bir kez yeni türlere çevrilir', async () => {
+  const { rows: [o] } = await db.query(`INSERT INTO organizations (name, slug) VALUES ('Eski', 'eski') RETURNING id`);
+  for (const p of ['YKS', 'LGS', 'Dil Kursu', 'Mesleki Eğitim']) await db.query('INSERT INTO programs (organization_id, name) VALUES ($1,$2)', [o.id, p]);
+  await db.migrate();
+  const list = async () => (await db.query('SELECT name, active FROM programs WHERE organization_id = $1', [o.id])).rows.sort((p, q) => p.name.localeCompare(q.name, 'en'));
+  assert.deepStrictEqual(await list(), [
+    { name: 'LGS', active: true }, { name: 'Mesleki Eğitim', active: false }, { name: 'Okul Sınavlarına Hazırlık', active: true },
+    { name: 'Yabancı Dil Sınavı', active: true }, { name: 'YKS', active: true },
+  ].sort((p, q) => p.name.localeCompare(q.name, 'en')));
+  // Yönetici sonradan değiştirirse tekrar ezilmez
+  await db.query(`UPDATE programs SET active = true WHERE organization_id = $1 AND name = 'Mesleki Eğitim'`, [o.id]);
+  await db.migrate();
+  assert.ok((await list()).find((p) => p.name === 'Mesleki Eğitim').active);
 });

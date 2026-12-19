@@ -5,13 +5,23 @@
 </div>
 <% if (errors.full_name) { %><div class="err"><%= errors.full_name %></div><% } %>
 
-<label>Telefon *<input name="phone" id="phone" type="tel" inputmode="tel" value="<%= values.phone || '' %>" placeholder="0532 123 45 67" required autocomplete="off" data-exclude="<%= typeof lead !== 'undefined' ? lead.id : '' %>"></label>
+<div class="row">
+  <label>Veli Cep Telefonu *<input name="phone" id="phone" type="tel" inputmode="tel" value="<%= values.phone || '' %>" placeholder="0532 123 45 67" required autocomplete="off" data-exclude="<%= typeof lead !== 'undefined' ? lead.id : '' %>"></label>
+  <label>Öğrenci Cep Telefonu<input name="student_phone" type="tel" inputmode="tel" value="<%= values.student_phone || '' %>" placeholder="0532 123 45 67" autocomplete="off"></label>
+</div>
 <% if (errors.phone) { %><div class="err"><%= errors.phone %></div><% } %>
+<% if (errors.student_phone) { %><div class="err"><%= errors.student_phone %></div><% } %>
 <div id="phone-warning" class="alert <%= locals.duplicate ? '' : 'hidden' %>"><%= locals.duplicate || '' %></div>
+<% if (typeof lead === 'undefined') { %>
+<div id="sibling-box" class="<%= values.sibling ? '' : 'hidden' %>">
+  <label class="chk"><input type="checkbox" name="sibling" value="1" id="sibling-chk" <%= values.sibling ? 'checked' : '' %>> Bu velinin başka bir çocuğu: kardeş kaydı olarak aç</label>
+  <label>Not (isteğe bağlı)<input name="sibling_reason" value="<%= values.sibling_reason || '' %>" placeholder="Ör. Ablası 2025'te kayıt oldu" autocomplete="off"></label>
+</div>
+<% } %>
 
 <div class="row">
   <label>Sınıf
-    <select name="grade">
+    <select name="grade" id="grade">
       <option value="">— Seçin —</option>
       <% C.GRADES.forEach(g => { %><option value="<%= g.key %>" <%= values.grade === g.key ? 'selected' : '' %>><%= g.label %></option><% }) %>
     </select>
@@ -22,11 +32,12 @@
 <% if (errors.email) { %><div class="err"><%= errors.email %></div><% } %>
 
 <div class="row">
-  <label>İlgilendiği Program
-    <select name="program_id" id="program">
+  <label>İlgilendiği Program Türü
+    <select name="program_id" id="program" data-lgs-grades="<%= C.LGS_GRADES.join(',') %>" data-yks-grades="<%= C.YKS_GRADES.join(',') %>">
       <option value="">— Seçin —</option>
-      <% programs.forEach(p => { %><option value="<%= p.id %>" data-yks="<%= p.is_yks ? 1 : 0 %>" <%= String(values.program_id) === String(p.id) ? 'selected' : '' %>><%= p.name %></option><% }) %>
+      <% programs.forEach(p => { %><option value="<%= p.id %>" data-kind="<%= p.kind %>" data-yks="<%= p.is_yks ? 1 : 0 %>" <%= String(values.program_id) === String(p.id) ? 'selected' : '' %>><%= p.name %></option><% }) %>
     </select>
+    <span class="muted small hidden" id="program-hint">LGS yalnızca 8. sınıf; YKS yalnızca 11, 12. sınıf ve mezunlar için seçilebilir.</span>
   </label>
   <label>Başvuru Kaynağı *
     <select name="source" required>
@@ -37,6 +48,14 @@
 </div>
 <% if (errors.program_id) { %><div class="err"><%= errors.program_id %></div><% } %>
 <% if (errors.source) { %><div class="err"><%= errors.source %></div><% } %>
+
+<label id="lang-wrap">Hazırlandığı Dil *
+  <select name="exam_language">
+    <option value="">— Seçin —</option>
+    <% C.EXAM_LANGUAGES.forEach(x => { %><option value="<%= x.key %>" <%= values.exam_language === x.key ? 'selected' : '' %>><%= x.label %></option><% }) %>
+  </select>
+</label>
+<% if (errors.exam_language) { %><div class="err"><%= errors.exam_language %></div><% } %>
 
 <div class="row">
   <label id="yks-field-wrap">Hazırlandığı Alan

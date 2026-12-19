@@ -97,14 +97,14 @@
   </form>
   <% } %>
   <table class="list">
-    <thead><tr><% if (dist) { %><th><input type="checkbox" id="sel-all" title="Sayfadakilerin hepsi"></th><% } %><th>Öğrenci</th><th>Sınıf</th><th>Telefon</th><th>Program</th><th>Durum</th><% if (dist) { %><th>Danışman</th><% } %><th>Son görüşme</th><th>Sonraki arama</th></tr></thead>
+    <thead><tr><% if (dist) { %><th><input type="checkbox" id="sel-all" title="Sayfadakilerin hepsi"></th><% } %><th>Öğrenci</th><th>Sınıf</th><th>Veli tel.</th><th>Program</th><th>Durum</th><% if (dist) { %><th>Danışman</th><% } %><th>Son görüşme</th><th>Sonraki arama</th></tr></thead>
     <tbody>
       <% leads.forEach(l => { %>
       <tr onclick="if(event.target.tagName!=='INPUT')location.href='/leads/<%= l.id %>'">
         <% if (dist) { %><td><input type="checkbox" name="ids" value="<%= l.id %>" form="sel-form" class="sel"></td><% } %>
         <td data-label="Öğrenci"><a href="/leads/<%= l.id %>"><%= l.full_name %></a><% if (l.parent_name) { %><br><span class="muted small">Veli: <%= l.parent_name %></span><% } %></td>
         <td data-label="Sınıf"><%= l.grade ? C.gradeLabel(l.grade) : '—' %></td>
-        <td data-label="Telefon"><%= formatPhone(l.phone) %></td>
+        <td data-label="Veli tel."><%= formatPhone(l.phone) %></td>
         <td data-label="Program"><%= l.program_name || '—' %><%= l.yks_field ? ' · ' + l.yks_field.toUpperCase().replace('SOZ','SÖZ') : '' %></td>
         <td data-label="Durum"><span class="badge s-<%= l.status %>"><%= C.statusLabel(l.status) %></span></td>
         <% if (dist) { %><td data-label="Danışman"><%= l.consultant_name || 'Havuz' %><% if (isAdm && l.branch_name) { %><br><span class="muted small"><%= l.branch_name %></span><% } %></td><% } %>

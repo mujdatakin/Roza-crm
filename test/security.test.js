@@ -126,7 +126,7 @@ test('pasife alırken adaylar seçilen kişiye devredilir, görevleri de geçer'
   assert.match(n.note, /Ayşe pasife alındı, aday Burak danışmanına devredildi/);
 });
 
-test('mükerrer: sahibine bildir görevi düşer; yönetici gerekçeyle kardeş kaydı açar', async () => {
+test('mükerrer (veli telefonu): sahibine bildir görevi düşer; aynı velinin başka çocuğu kardeş kaydı olarak açılır', async () => {
   const kerem = await tryLogin('kerem@t.test', 'sifre1234');
   // kerem'de 2FA açık; doğrudan oturum için kodu atla: kilidi ve 2FA'yı sıfırla
   await db.query('UPDATE users SET totp_enabled = false WHERE id = $1', [ids.kerem]);
@@ -135,7 +135,8 @@ test('mükerrer: sahibine bildir görevi düşer; yönetici gerekçeyle kardeş 
   assert.strictEqual(chk.body.exists, true);
   assert.strictEqual(chk.body.leadId, null); // başkasının kaydını açamaz
   assert.ok(chk.body.notifyId);
-  assert.strictEqual(chk.body.canSibling, false);
+  assert.strictEqual(chk.body.canSibling, true);
+  assert.match(chk.body.message, /Öğrenci: Devir Aday/);
   const csrf = await csrfOf(k, '/leads/new');
   const n1 = await k.post(`/leads/${chk.body.notifyId}/notify-owner`).set('Accept', 'application/json').set('x-csrf-token', csrf);
   assert.match(n1.body.message, /sorumlusuna bildirildi/);
@@ -146,20 +147,31 @@ test('mükerrer: sahibine bildir görevi düşer; yönetici gerekçeyle kardeş 
   assert.strictEqual(tasks[0].assigned_user_id, ids.burak);
   void kerem;
 
-  // Danışman aynı numarayla kayıt açamaz, gerekçe yazsa da
-  const d = await k.post('/leads').type('form').send({ _csrf: csrf, full_name: 'Kardeş', phone: '05329990001', source: 'phone', status: 'new', sibling_reason: 'kardeş' });
+  // Kardeş işareti olmadan aynı veli numarasıyla kayıt açılamaz
+  const d = await k.post('/leads').type('form').send({ _csrf: csrf, full_name: 'Kardeş', phone: '05329990001', source: 'phone', status: 'new' });
   assert.strictEqual(d.status, 422);
-  // Yönetici gerekçesiz açamaz, gerekçeyle açar
+  // Aynı öğrenci kardeş olarak da açılamaz
+  const same = await k.post('/leads').type('form').send({ _csrf: csrf, full_name: 'devir  aday', phone: '05329990001', source: 'phone', status: 'new', sibling: '1' });
+  assert.strictEqual(same.status, 422);
+  assert.match(same.text, /zaten kayıtlı/);
+  // Danışman aynı velinin başka çocuğunu kardeş kaydı olarak açar (kayıt kendisine düşer)
+  const kd = await k.post('/leads').type('form').send({ _csrf: csrf, full_name: 'Kerem Kardeş', phone: '05329990001', source: 'phone', status: 'new', sibling: '1' });
+  assert.strictEqual(kd.status, 302);
+  const { rows: [kk] } = await db.query(`SELECT assigned_user_id, sibling_of FROM leads WHERE full_name = 'Kerem Kardeş'`);
+  assert.strictEqual(kk.assigned_user_id, ids.kerem);
+  assert.strictEqual(kk.sibling_of, chk.body.notifyId);
+  // Yönetici notla kardeş kaydı açar
   const admin = await tryLogin('admin@t.test', 'sifre1234');
   const ac = await csrfOf(admin, '/leads/new');
   const base = { _csrf: ac, full_name: 'Deniz Kardeş', phone: '0532 999 00 01', source: 'phone', status: 'new', branch_id: merkez };
   assert.strictEqual((await admin.post('/leads').type('form').send(base)).status, 422);
-  const ok = await admin.post('/leads').type('form').send({ ...base, sibling_reason: 'Aynı velinin ikinci çocuğu' });
+  const ok = await admin.post('/leads').type('form').send({ ...base, sibling: '1', sibling_reason: 'Aynı velinin ikinci çocuğu' });
   assert.strictEqual(ok.status, 302);
   const sibId = Number(ok.headers.location.split('/').pop());
   const show = await admin.get(`/leads/${sibId}`);
   assert.match(show.text, /Kardeş kaydı/);
   assert.match(show.text, /Aynı velinin ikinci çocuğu/);
+  assert.match(show.text, /Kardeşleri<\/dt><dd>.*Devir Aday.*Kerem Kardeş/s);
   // Kardeş kaydı düzenlenirken kendi ailesi mükerrer sayılmaz
   const ec = await csrfOf(admin, `/leads/${sibId}`);
   await admin.post(`/leads/${sibId}/edit`).type('form').send({ _csrf: ec, full_name: 'Deniz Kardeş', phone: '05329990001', source: 'phone' }).expect(302);

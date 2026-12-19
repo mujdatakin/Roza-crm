@@ -280,3 +280,21 @@ CREATE TABLE IF NOT EXISTS access_logs (
 );
 CREATE INDEX IF NOT EXISTS access_logs_lead_idx ON access_logs (lead_id, at DESC);
 CREATE INDEX IF NOT EXISTS access_logs_user_idx ON access_logs (user_id, at DESC);
+
+-- v0.13: veli telefonu zorunlu ve mükerrer kontrolünün anahtarı (leads.phone artık veli cep telefonu);
+-- öğrenci telefonu opsiyonel. Yabancı dil sınavında hazırlanılan dil.
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS student_phone TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS exam_language TEXT;
+-- v0.13: program türleri Yabancı Dil Sınavı, LGS, YKS, Okul Sınavlarına Hazırlık (bir kez, mevcut kurumlarda):
+-- "Dil Kursu" yeniden adlandırılır, "Mesleki Eğitim" pasife alınır (silinmez; eski adaylarda görünmeye devam eder).
+UPDATE programs p SET name = 'Yabancı Dil Sınavı'
+ WHERE p.name = 'Dil Kursu'
+   AND NOT EXISTS (SELECT 1 FROM programs x WHERE x.organization_id = p.organization_id AND x.name IN ('Okul Sınavlarına Hazırlık', 'Yabancı Dil Sınavı'));
+UPDATE programs p SET active = false
+ WHERE p.name = 'Mesleki Eğitim'
+   AND NOT EXISTS (SELECT 1 FROM programs x WHERE x.organization_id = p.organization_id AND x.name = 'Okul Sınavlarına Hazırlık');
+INSERT INTO programs (organization_id, name)
+  SELECT o.id, n.name FROM organizations o CROSS JOIN unnest(ARRAY['Yabancı Dil Sınavı', 'LGS', 'YKS', 'Okul Sınavlarına Hazırlık']) AS n(name)
+   WHERE EXISTS (SELECT 1 FROM programs x WHERE x.organization_id = o.id)
+     AND NOT EXISTS (SELECT 1 FROM programs x WHERE x.organization_id = o.id AND x.name = 'Okul Sınavlarına Hazırlık')
+  ON CONFLICT DO NOTHING;

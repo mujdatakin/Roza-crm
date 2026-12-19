@@ -4,13 +4,6 @@
   <form method="post" action="/leads" id="lead-form">
     <input type="hidden" name="_csrf" value="<%= csrf %>">
     <%- include('_fields') %>
-    <% if (user.role === 'admin') { %>
-    <div id="sibling-box" class="<%= values.sibling_reason ? '' : 'hidden' %>">
-      <label>Kardeş kaydı olarak aç — gerekçe (yalnızca genel yönetici)
-        <textarea name="sibling_reason" rows="2" placeholder="Ör. Aynı velinin ikinci çocuğu"><%= values.sibling_reason || '' %></textarea>
-      </label>
-    </div>
-    <% } %>
     <% if (branches.length) { %>
       <label>Şube *
         <select name="branch_id" required>
